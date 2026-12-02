@@ -114,6 +114,7 @@ function BookTab({ lines: allLines, group }) {
   const detailCols = [
     { key: 'date', label: 'Ngày', width: 90, type: 'text', get: (r) => iso(r.date), render: (r) => vn(r.date) },
     { key: 'ref_no', label: 'Số phiếu', width: 94, type: 'text' },
+    { key: 'group_name', label: 'Nhóm hàng', width: 150, type: 'select' },
     { key: 'supplier_name', label: 'Nhà cung cấp', width: 240, type: 'text' },
     { key: 'item_name', label: 'Nguyên vật liệu', width: 260, type: 'text', render: (r) => <span className="font-medium">{r.item_name}</span> },
     { key: 'large_unit', label: 'ĐVT lớn', width: 66, type: 'select', align: 'center' },
@@ -145,7 +146,7 @@ function BookTab({ lines: allLines, group }) {
     const map = new Map();
     lines.forEach((l) => {
       const key = l.supplier_code + '|' + l.item_code;
-      const cur = map.get(key) || { key, supplier_name: l.supplier_name, item_name: l.item_name, large_unit: l.large_unit, small_unit: l.small_unit, times: 0, qty_large: 0, qty_small: 0, amount: 0, min: Infinity, max: 0, last: '', lastPrice: 0, avg_large: Number(l.avg_large) || 0 };
+      const cur = map.get(key) || { key, group_name: l.group_name, supplier_name: l.supplier_name, item_name: l.item_name, large_unit: l.large_unit, small_unit: l.small_unit, times: 0, qty_large: 0, qty_small: 0, amount: 0, min: Infinity, max: 0, last: '', lastPrice: 0, avg_large: Number(l.avg_large) || 0 };
       const pl = Number(l.price_large) || 0;
       cur.times += 1;
       cur.qty_large += Number(l.qty_large) || 0;
@@ -163,6 +164,7 @@ function BookTab({ lines: allLines, group }) {
     }));
   }, [lines]);
   const sumCols = [
+    { key: 'group_name', label: 'Nhóm hàng', width: 150, type: 'select' },
     { key: 'supplier_name', label: 'Nhà cung cấp', width: 250, type: 'text' },
     { key: 'item_name', label: 'Nguyên vật liệu', width: 270, type: 'text', render: (r) => <span className="font-medium">{r.item_name}</span> },
     { key: 'large_unit', label: 'ĐVT lớn', width: 66, type: 'select', align: 'center' },
@@ -190,10 +192,10 @@ function BookTab({ lines: allLines, group }) {
       </div>
       {lines.length === 0 ? <p className="bg-white border rounded p-6 text-gray-600">Chưa có dữ liệu mua hàng trong khoảng ngày này.</p> : view === 'detail' ? (
         <DataTable columns={detailCols} allRows={rows} rows={detailVisible} rowKey={(r, i) => r.ref_no + r.item_code + i} filters={fD} onFiltersChange={setFD} sort={sD} onSortChange={setSD} maxHeight="calc(100vh - 380px)"
-          footer={[<td key="l" colSpan={12} className="px-2 py-1 text-right">Tổng ({detailVisible.length} dòng):</td>, <td key="a" className="px-2 py-1 text-right">{money(detailVisible.reduce((s, r) => s + Number(r.amount || 0), 0))}</td>, <td key="v" className="px-2 py-1 text-right">{money(detailVisible.reduce((s, r) => s + Number(r.vat_amount || 0), 0))}</td>, <td key="t" className="px-2 py-1 text-right">{money(detailVisible.reduce((s, r) => s + Number(r.total_amount || 0), 0))}</td>]} />
+          footer={[<td key="l" colSpan={13} className="px-2 py-1 text-right">Tổng ({detailVisible.length} dòng):</td>, <td key="a" className="px-2 py-1 text-right">{money(detailVisible.reduce((s, r) => s + Number(r.amount || 0), 0))}</td>, <td key="v" className="px-2 py-1 text-right">{money(detailVisible.reduce((s, r) => s + Number(r.vat_amount || 0), 0))}</td>, <td key="t" className="px-2 py-1 text-right">{money(detailVisible.reduce((s, r) => s + Number(r.total_amount || 0), 0))}</td>]} />
       ) : (
         <DataTable columns={sumCols} allRows={summary} rows={sumVisible} rowKey={(r) => r.key} filters={fS} onFiltersChange={setFS} sort={sS} onSortChange={setSS} maxHeight="calc(100vh - 380px)"
-          footer={[<td key="l" colSpan={10} className="px-2 py-1 text-right">Tổng tiền ({sumVisible.length} dòng):</td>, <td key="a" className="px-2 py-1 text-right">{money(sumVisible.reduce((s, r) => s + r.amount, 0))}</td>]} />
+          footer={[<td key="l" colSpan={11} className="px-2 py-1 text-right">Tổng tiền ({sumVisible.length} dòng):</td>, <td key="a" className="px-2 py-1 text-right">{money(sumVisible.reduce((s, r) => s + r.amount, 0))}</td>]} />
       )}
     </div>
   );

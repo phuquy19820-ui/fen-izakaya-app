@@ -2523,14 +2523,14 @@ app.get('/api/purchase-books/lines/:branchId', async (req, res) => {
              s.n AS history_count, s.avg_large, s.min_large, s.max_large,
              CASE WHEN s.n > 1 AND s.avg_large > 0 THEN (b.unit_price * b.ratio - s.avg_large) / s.avg_large * 100 END AS deviation_pct,
              m.material_id,
-             (SELECT sd.category_name FROM cukcuk_stock_daily sd WHERE sd.branch_id = b.branch_id AND sd.item_code = b.item_code AND COALESCE(sd.category_name, '') <> '' LIMIT 1) AS category_name
+             (SELECT sd.category_name FROM cukcuk_stock_daily sd WHERE sd.branch_id = b.branch_id AND sd.item_code = b.item_code AND COALESCE(sd.category_name, '') <> '' ORDER BY sd.stock_date DESC LIMIT 1) AS category_name
       FROM base b
       JOIN stats s ON s.item_code = b.item_code
       LEFT JOIN stock_code_map m ON m.branch_id = b.branch_id AND m.cukcuk_code = b.item_code
       WHERE b.purchase_date BETWEEN $2 AND $3
       ORDER BY b.purchase_date DESC, b.supplier_name, b.item_name`, [branchId, from, to])).rows;
     const range = (await pool.query('SELECT MIN(purchase_date) AS min_date, MAX(purchase_date) AS max_date FROM supplier_purchases WHERE branch_id = $1', [branchId])).rows[0];
-    rows.forEach((r) => { r.item_group = itemGroupOf(r.item_code, r.item_name, r.category_name); });
+    rows.forEach((r) => { r.item_group = itemGroupOf(r.item_code, r.item_name, r.category_name); r.group_name = r.category_name || 'Chưa có nhóm'; });
     // toàn bộ NVL/hàng hóa trong tồn kho CUKCUK (kể cả hàng không mua trong kỳ) để hiện đủ danh mục
     const stockItems = (await pool.query(`
       SELECT s.item_code, s.item_name, s.category_name, COALESCE(c.large_unit, s.unit_name) AS large_unit, s.unit_name AS small_unit
