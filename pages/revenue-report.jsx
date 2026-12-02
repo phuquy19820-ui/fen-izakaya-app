@@ -338,7 +338,7 @@ export default function RevenueReport() {
                     <Card title="TOP 15 ĐỒ UỐNG BÁN CHẠY (theo doanh thu)"><Tbl cols={topCols('Đồ uống')} rows={data.topDrink} /></Card>
                   </div>
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-                    <Card title="DOANH THU THEO NHÓM KHÁCH"><Tbl cols={groupCols} rows={data.customerGroups.cur} foot={socialRow && ['TỔNG MẠNG XÃ HỘI', money(socialRow.rev), num(socialRow.inv), num(socialRow.people), money(socialRow.aov), pc(socialRow.share)]} /></Card>
+                    <Card title="DOANH THU THEO NHÓM KHÁCH"><Tbl cols={groupCols} rows={[...data.customerGroups.cur, { label: 'TỔNG CỘNG (= doanh thu tháng)', ...data.customerGroups.total }]} foot={socialRow && ['TỔNG MẠNG XÃ HỘI', money(socialRow.rev), num(socialRow.inv), num(socialRow.people), money(socialRow.aov), pc(socialRow.share)]} /></Card>
                     <Card title="DOANH THU THEO NỀN TẢNG MẠNG XÃ HỘI (chưa VAT)">
                       <Tbl cols={[{ label: 'Nền tảng', render: (r) => <span className="font-medium">{r.label}</span> }, { label: 'Số HĐ', get: (r) => num(r.inv) }, { label: 'Doanh thu', get: (r) => money(r.rev) }, { label: 'DT/HĐ', get: (r) => money(r.aov) }, { label: '% Tổng DT', get: (r) => pc(r.share) }]}
                         rows={data.platforms} foot={socialRow && ['TỔNG MẠNG XÃ HỘI', num(socialRow.inv), money(socialRow.rev), money(socialRow.aov), pc(socialRow.share)]} />
@@ -430,17 +430,21 @@ export default function RevenueReport() {
                   <p className="text-gray-600">Phân nhóm theo ký hiệu trong Tên khách hàng: WG (vãng lai), FB, TT/TikTok, ZL/Zalo, IG, HL/Hotline, CTV, MKT, GG, KOL/KOC/SOCIAL; không có ký hiệu → Khách khác. Doanh thu = tiền hàng + phí DV − khuyến mại − thuế được giảm.</p>
                   <Card title="DOANH THU THEO NHÓM KHÁCH × TUẦN (7 ngày từ đầu tháng)">
                     <Tbl cols={[{ label: 'Nhóm khách', render: (r) => <b>{r.label}</b> }, ...data.weeks7.cur.map((w, i) => ({ label: `${w.label} (${w.range})`, get: (r) => money(r.weeks[i]) })), { label: 'Tổng cộng', get: (r) => money(r.rev) }]}
-                      rows={[...data.customerGroups.cur, { label: 'TỔNG MẠNG XÃ HỘI', ...data.customerGroups.social }]} />
+                      rows={[...data.customerGroups.cur, { label: 'TỔNG MẠNG XÃ HỘI (FB+TT+ZL+GG+IG+SOCIAL)', ...data.customerGroups.social }, { label: 'TỔNG CỘNG TẤT CẢ NHÓM (= doanh thu tháng)', ...data.customerGroups.total }]} />
                   </Card>
                   <Card title="SỐ HÓA ĐƠN & DOANH THU BÌNH QUÂN THEO NHÓM KHÁCH">
                     <Tbl cols={[{ label: 'Nhóm khách', render: (r) => <b>{r.label}</b> }, { label: 'Số HĐ', get: (r) => num(r.inv) }, { label: 'Số khách', get: (r) => num(r.people) }, { label: 'Doanh thu', get: (r) => money(r.rev) }, { label: 'DT TB/HĐ', get: (r) => money(r.aov) }, { label: 'DT TB/khách', get: (r) => money(r.perGuest) }, { label: '% DT', get: (r) => pc(r.share) }, ...(hasCmp ? [{ label: `% so ${cmpTxt}`, render: (r) => { const c = data.customerGroups.cmp.find((x) => x.key === r.key); return delta(c && c.rev ? ratio(r.rev, c.rev) : null); } }] : [])]}
-                      rows={[...data.customerGroups.cur, { label: 'TỔNG MẠNG XÃ HỘI', ...data.customerGroups.social }]} />
+                      rows={[...data.customerGroups.cur, { label: 'TỔNG MẠNG XÃ HỘI (FB+TT+ZL+GG+IG+SOCIAL)', ...data.customerGroups.social }, { label: 'TỔNG CỘNG TẤT CẢ NHÓM (= doanh thu tháng)', ...data.customerGroups.total }]} />
                   </Card>
                   <Card title="DOANH THU THEO NỀN TẢNG MẠNG XÃ HỘI (chưa VAT)">
                     <Tbl cols={[{ label: 'Nền tảng', render: (r) => <b>{r.label}</b> }, { label: 'Số HĐ', get: (r) => num(r.inv) }, { label: 'Số khách', get: (r) => num(r.people) }, { label: 'Doanh thu', get: (r) => money(r.rev) }, { label: 'DT TB/HĐ', get: (r) => money(r.aov) }, { label: '% Tổng DT', get: (r) => pc(r.share) }]} rows={data.platforms} foot={socialRow && ['TỔNG MẠNG XÃ HỘI', num(socialRow.inv), num(socialRow.people), money(socialRow.rev), money(socialRow.aov), pc(socialRow.share)]} />
                   </Card>
                   <Card title="DOANH THU NHÓM F&B × TUẦN TRONG THÁNG">
-                    <Tbl cols={[{ label: 'Nhóm F&B', render: (r) => <b>{r.label}</b> }, ...data.weeks7.cur.map((w, i) => ({ label: w.label, get: (r) => money(r.weeks[i]) })), { label: 'Tổng cộng', get: (r) => money(r.weeks.reduce((a, v) => a + v, 0)) }]} rows={data.byKindWeek} />
+                    <Tbl cols={[{ label: 'Nhóm F&B', render: (r) => <b>{r.label}</b> }, ...data.weeks7.cur.map((w, i) => ({ label: w.label, get: (r) => money(r.weeks[i]) })), { label: 'Tổng cộng', get: (r) => money(r.weeks.reduce((a, v) => a + v, 0)) }]} rows={(() => {
+                      const adj = data.weeks7.cur.map((w, i) => w.rev - data.byKindWeek.reduce((a, k) => a + (k.weeks[i] || 0), 0));
+                      const sumK = data.byKindWeek.map((k) => ({ ...k }));
+                      return [...sumK, { label: 'Phí DV − thuế giảm & chênh lệch hóa đơn', weeks: adj }, { label: 'TỔNG CỘNG (= doanh thu tháng)', weeks: data.weeks7.cur.map((w) => w.rev) }];
+                    })()} />
                   </Card>
                   <Card title="CHI TIẾT THEO NHÓM THỰC ĐƠN">
                     <Tbl cols={[{ label: 'Nhóm thực đơn', render: (r) => <b>{r.label}</b> }, { label: 'Doanh thu', get: (r) => money(r.rev) }, { label: 'SL bán', get: (r) => num(r.qty) }, { label: '% DT', get: (r) => pc(r.share) }]} rows={data.byCategory} />

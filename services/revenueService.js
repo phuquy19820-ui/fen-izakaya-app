@@ -296,7 +296,11 @@ function buildReport(rawInvoices, rawItems, menu, params) {
     return { ...s, aov: s.inv ? s.rev / s.inv : 0, perGuest: s.people ? s.rev / s.people : 0, share: tot ? s.rev / tot : 0, weeks: out.weeks7.cur.map((_, i) => l.reduce((a, r) => a + (r.weeks[i] || 0), 0)) };
   };
   const gCur = addShare(grpRows(custCur, out.weeks7.cur), totCur);
-  out.customerGroups = { cur: gCur, social: socialOf(gCur, totCur), cmp: cmpYm ? addShare(grpRows(custCmp, out.weeks7.cmp), agg(custCmp).rev) : [] };
+  const totalOf = (rows) => {
+    const s = rows.reduce((a, r) => ({ rev: a.rev + r.rev, inv: a.inv + r.inv, people: a.people + r.people }), { rev: 0, inv: 0, people: 0 });
+    return { ...s, aov: s.inv ? s.rev / s.inv : 0, perGuest: s.people ? s.rev / s.people : 0, share: s.rev ? 1 : 0, weeks: out.weeks7.cur.map((_, i) => rows.reduce((a, r) => a + (r.weeks[i] || 0), 0)) };
+  };
+  out.customerGroups = { cur: gCur, total: totalOf(gCur), social: socialOf(gCur, totCur), cmp: cmpYm ? addShare(grpRows(custCmp, out.weeks7.cmp), agg(custCmp).rev) : [] };
   out.platforms = ['FB', 'TT', 'ZL', 'GG', 'IG', 'SOCIAL'].map((k) => {
     const a = agg(custCur.filter((x) => x.group === k));
     return { key: k, label: GROUP_LABEL[k], ...a, share: totCur ? a.rev / totCur : 0 };
