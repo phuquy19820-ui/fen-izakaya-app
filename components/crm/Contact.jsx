@@ -23,14 +23,17 @@ export default function ContactBar({ customer, settings, onLogged, compact = fal
   const hasPhone = !!c.phone;
   const social = c.socialLink ? (/^https?:\/\//i.test(c.socialLink) ? c.socialLink : 'https://' + c.socialLink) : '';
 
-  const copy = async () => { try { await navigator.clipboard.writeText(msg); return true; } catch (e) { return false; } };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(msg); return true; } catch (e) { /* thử cách dự phòng */ }
+    try { const ta = document.createElement('textarea'); ta.value = msg; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); document.body.removeChild(ta); return ok; } catch (e) { return false; }
+  };
   const log = async (type, label) => {
     await api('POST', `/api/crm/customers/${c.id}/interactions`, { type, content: `${label}${msg && type !== 'call' ? ': ' + msg : ''}`.substring(0, 1000) });
     if (onLogged) onLogged();
   };
   const go = async (kind) => {
     if (optOut && kind !== 'call' && kind !== 'copy') { setNote('Khách đã TỪ CHỐI nhận tin ưu đãi — không gửi tin nhắn. Chỉ liên hệ khi khách chủ động.'); return; }
-    if (kind === 'zalo') { const ok = await copy(); window.open(`https://zalo.me/${phone84(c.phone)}`, '_blank', 'noopener'); setNote(ok ? 'Đã sao chép tin nhắn — dán vào khung chat Zalo rồi gửi.' : 'Đã mở Zalo — hãy tự dán tin nhắn.'); await log('zalo', 'Gửi Zalo'); }
+    if (kind === 'zalo') { const ok = await copy(); window.open(`https://zalo.me/${phone84(c.phone)}`, '_blank', 'noopener'); setNote(ok ? '✅ Đã sao chép tin nhắn. Zalo không tự điền sẵn nội dung — hãy bấm vào ô "Nhập tin nhắn" của Zalo, nhấn Ctrl+V để dán rồi gửi.' : '⚠ Không sao chép được tự động. Hãy bấm "📋 Chép tin" (hoặc bôi đen tin ở khung trên, Ctrl+C) rồi dán vào Zalo.'); await log('zalo', 'Gửi Zalo'); }
     else if (kind === 'call') { window.location.href = `tel:${c.phone}`; await log('call', 'Gọi điện cho khách'); }
     else if (kind === 'sms') { window.location.href = `sms:${c.phone}?body=${encodeURIComponent(msg)}`; await log('sms', 'Gửi SMS'); }
     else if (kind === 'social') { const ok = await copy(); window.open(social, '_blank', 'noopener'); setNote(ok ? 'Đã sao chép tin nhắn — dán vào khung chat Facebook/mạng xã hội rồi gửi.' : 'Đã mở trang mạng xã hội của khách.'); await log('messenger', 'Nhắn qua mạng xã hội'); }
@@ -56,7 +59,7 @@ export default function ContactBar({ customer, settings, onLogged, compact = fal
       </div>
       {optOut && <div className="text-xs text-red-600 font-semibold">⛔ Khách từ chối nhận tin ưu đãi — đã khóa nút nhắn tin.</div>}
       {!optOut && !c.consent && !compact && <div className="text-xs text-amber-700">⚠ Chưa ghi nhận khách đồng ý nhận tin ưu đãi — chỉ nên nhắn tin chăm sóc/giao dịch, hãy hỏi và ghi nhận sự đồng ý.</div>}
-      {note && <div className="text-xs text-green-700 font-semibold">{note}</div>}
+      {note && <div className="text-sm font-bold rounded-lg border border-green-300 bg-green-50 text-green-800 px-3 py-2">{note}</div>}
     </div>
   );
 }
