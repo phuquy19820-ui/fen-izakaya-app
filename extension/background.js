@@ -84,6 +84,13 @@ async function finishWithRows(job, payload) {
         parts.push('Tồn kho: ' + s.rows + ' dòng, ghép ' + s.matched_codes + '/' + s.total_codes + ' mã NVL');
       } catch (e) { warnings.push('Tồn kho: ' + e.message); }
     }
+    if (payload.customers && payload.customers.length) {
+      try {
+        await update(job, { status: 'running', text: 'Đang gửi ngày sinh khách hàng về CRM…' });
+        const c = await post('/api/crm/customers-import', { customers: payload.customers });
+        parts.push('Ngày sinh khách: ' + c.withBirth + ' khách có ngày sinh, cập nhật ' + c.updated + ' vào CRM');
+      } catch (e) { warnings.push('Ngày sinh khách: ' + e.message); }
+    }
     if ((payload.suppliers && payload.suppliers.length) || (payload.purchases && payload.purchases.length)) {
       try {
         await update(job, { status: 'running', text: 'Đang gửi nhà cung cấp về app…' });

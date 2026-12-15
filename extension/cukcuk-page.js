@@ -185,6 +185,34 @@
     return out;
   }
 
+  // Danh mục khách hàng (có ngày sinh): CUKCUK lưu ngày sinh theo UTC, quy về ngày Việt Nam (+7h)
+  async function fetchCustomers(tpl) {
+    const base = 'Service/CustomerService.svc/GetAllCustomerPaging?_dc=' + Date.now()
+      + '&sort=' + encodeURIComponent('[{"property":"CustomerCode","direction":"DESC"}]')
+      + '&filter=' + encodeURIComponent('[{"xtype":"filter","isCreateFromFilterRow":true,"property":"Inactive","operator":"=","value":0,"type":"int"}]');
+    const out = [];
+    let page = 1;
+    let total = 0;
+    do {
+      const res = await fetch(base + '&page=' + page + '&start=' + ((page - 1) * 100) + '&limit=100', {
+        credentials: 'same-origin', headers: { 'X-Cukcuk-Branchid': tpl.BranchID, 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      if (!res.ok) throw new Error('CUKCUK trả lỗi ' + res.status);
+      const json = await res.json();
+      total = Number(json.total) || 0;
+      const data = json.data || [];
+      for (const d of data) {
+        let b = '';
+        if (d.Birthday) { const t = Date.parse(d.Birthday); if (!isNaN(t)) b = new Date(t + 7 * 3600 * 1000).toISOString().slice(0, 10); }
+        if (b) out.push({ code: d.CustomerCode, name: d.CustomerName, phone: d.Tel || '', birthday: b });
+      }
+      page++;
+      if (data.length === 0) break;
+      if ((page - 1) * 100 >= total) break;
+    } while (true);
+    return out;
+  }
+
   // Lịch sử mua theo nhà cung cấp và NVL: đúng khoảng ngày đang đồng bộ
   async function fetchPurchases(tpl, from, to) {
     const obj = baseObj(tpl, {
@@ -376,6 +404,10 @@
         extras.suppliers = await fetchVendors(tpl);
       } catch (e) { extras.warnings.push('Nhà cung cấp: ' + e.message); }
       try {
+        say('PROGRESS', { status: 'running', text: 'Đang lấy ngày sinh khách hàng…' });
+        extras.customers = await fetchCustomers(tpl);
+      } catch (e) { extras.warnings.push('Ngày sinh khách: ' + e.message); }
+      try {
         say('PROGRESS', { status: 'running', text: 'Đang lấy lịch sử mua theo nhà cung cấp…' });
         extras.purchases = await fetchPurchases(tpl, job.fromDate, job.toDate);
       } catch (e) { extras.warnings.push('Lịch sử mua: ' + e.message); }
@@ -390,7 +422,7 @@
       say('ROWS', {
         invoices: Array.from(invDocs.values()), invoiceItems: invItems,
         debts: extras.debts || [], debtDaily: extras.debtDaily || [], debtFrom: extras.debtFrom, debtTo: extras.debtTo, payments: extras.payments || [],
-        stock: extras.stock, suppliers: extras.suppliers, purchases: extras.purchases, warnings: extras.warnings,
+        stock: extras.stock, customers: extras.customers || [], suppliers: extras.suppliers, purchases: extras.purchases, warnings: extras.warnings,
         rows: Array.from(agg.values()),
         meta: { branchName: tpl.BranchName, invoices: invoices.size, itemRows, fromDate: job.fromDate, toDate: job.toDate }
       });

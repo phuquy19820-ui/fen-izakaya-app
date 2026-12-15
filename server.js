@@ -1944,6 +1944,31 @@ app.post('/api/suppliers/import', async (req, res) => {
   }
 });
 
+// ===== Danh mục khách hàng CUKCUK -> CRM: ngày sinh (chỉ điền khi CRM chưa có, không ghi đè dữ liệu nhập tay) =====
+app.post('/api/crm/customers-import', async (req, res) => {
+  const list = Array.isArray(req.body.customers) ? req.body.customers : [];
+  try {
+    const norm = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('84') && d.length >= 11) d = '0' + d.slice(2); return d; };
+    let matched = 0; let updated = 0; let withBirth = 0;
+    for (const c of list) {
+      if (!c.birthday || !/^\d{4}-\d{2}-\d{2}$/.test(c.birthday)) continue;
+      withBirth++;
+      const ph = norm(c.phone);
+      if (ph.length < 9) continue;
+      const r = await pool.query('SELECT id, birthday FROM crm_customers WHERE phone = $1', [ph]);
+      for (const row of r.rows) {
+        matched++;
+        if (!row.birthday) { await pool.query('UPDATE crm_customers SET birthday = $2 WHERE id = $1', [row.id, c.birthday]); updated++; }
+      }
+    }
+    if (updated) crmService.invalidate();
+    return res.json({ success: true, message: 'Đã nhập ngày sinh khách hàng', data: { total: list.length, withBirth, matched, updated } });
+  } catch (e) {
+    console.error('crm customers-import error:', e.message);
+    return res.status(500).json({ success: false, message: e.message });
+  }
+});
+
 // ===== Công nợ nhà cung cấp: mua hàng + chứng từ chi quỹ tiền mặt / tiền gửi =====
 app.post('/api/payables/import', async (req, res) => {
   const { branchId, payments, debts, debtFrom, debtTo } = req.body;

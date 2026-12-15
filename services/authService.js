@@ -82,7 +82,7 @@ function verifyPassword(password, stored) {
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 // ---- token đồng bộ (tiện ích Chrome gửi dữ liệu về app, không có cookie đăng nhập)
-const SYNC_PATHS = /^\/api\/(sales\/import|inventory\/import|suppliers\/import|payables\/import|revenue\/import)$/;
+const SYNC_PATHS = /^\/api\/(sales\/import|inventory\/import|suppliers\/import|payables\/import|revenue\/import|crm\/customers-import)$/;
 function signSyncToken(hours = 6) {
   const body = Buffer.from(JSON.stringify({ exp: Date.now() + hours * 3600 * 1000 })).toString('base64url');
   const sig = crypto.createHmac('sha256', SECRET).update('sync.' + body).digest('base64url');
