@@ -3,10 +3,13 @@ import { api, inputCls } from './ui';
 
 // Liên hệ nhanh khách hàng: mở Zalo / gọi / SMS / Facebook của khách với tin nhắn soạn sẵn, tự ghi vào lịch sử chăm sóc.
 const phone84 = (p) => { const d = String(p || '').replace(/[^\d]/g, ''); return d.startsWith('84') ? d : d.startsWith('0') ? '84' + d.slice(1) : d; };
+// Địa chỉ gốc của link thẻ: luôn dùng tên miền chính thức của app (không để link localhost/IP khi mở thử trên máy)
+const PUBLIC_BASE = 'https://fen-izakaya-app-v2.onrender.com';
+const cardBase = () => { const o = typeof window !== 'undefined' ? window.location.origin : ''; return /^https:\/\/(?!localhost)[^/]+$/i.test(o) && !/^https?:\/\/(127\.|192\.168\.|10\.)/.test(o) ? o : PUBLIC_BASE; };
 const fillTpl = (text, c, settings) => String(text || '')
   .replace(/\{ten\}/g, c.name || '').replace(/\{hang\}/g, c.tierName || 'thành viên')
   .replace(/\{quan\}/g, (settings && settings.brand) || 'Fen Izakaya')
-  .replace(/\{the\}/g, c.cardToken && typeof window !== 'undefined' ? `${window.location.origin}/card/${c.cardToken}` : '');
+  .replace(/\{the\}/g, c.cardToken ? `${cardBase()}/card/${c.cardToken}` : '');
 
 export default function ContactBar({ customer, settings, onLogged, compact = false }) {
   const tpls = (settings && settings.messageTemplates) || [];
