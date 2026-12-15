@@ -25,7 +25,23 @@ const TPL_CARD = [
   '',
   '✅ Thượng Yến by Fen - Tinh hoa Yến Việt Cùng Phong Vị Ẩm Thực Á Đông - 110 Trần Đình Xu - P. Cầu Ông Lãnh'
 ].join('\n');
-const TPL_VERSION = 2; // tăng khi đổi mẫu "Thẻ thành viên" để thay mẫu đã lưu
+const TPL_BDAY = [
+  'Chúc mừng sinh nhật:',
+  '',
+  'FEN Group trân trọng gửi tới Quý Khách {ten} lời chúc mừng sinh nhật tốt đẹp nhất. Chúc Quý khách không chỉ có một ngày đặc biệt của riêng mình thật trọn vẹn, mà sẽ luôn hạnh phúc và thành công trong cuộc sống!',
+  'Nhân dịp này, chúng tôi xin gửi tặng Quý Khách món quà sinh nhật đầy ý nghĩa.',
+  'Mã voucher: [DÁN MÃ VOUCHER DO KẾ TOÁN XUẤT]',
+  'Voucher có giá trị sử dụng 01 lần trong tháng sinh nhật, áp dụng toàn bộ tại hệ thống các chi nhánh Fen Group',
+  '',
+  'Hệ thống các chi nhánh Fen Group',
+  '',
+  '✅ Fen Izakaya - Quán Nhậu Izakaya Tokyo x Hà Nội - 240 Lý Tự Trọng, P. Bến Thành',
+  '',
+  '✅ Fen Restaurant - Nhà Hàng Ẩm Thực Việt Fusion Chuyên Tổ Chức Tiệc - 91 Phạm Văn Chiêu - P. An Hội Tây',
+  '',
+  '✅ Thượng Yến by Fen - Tinh hoa Yến Việt Cùng Phong Vị Ẩm Thực Á Đông - 110 Trần Đình Xu - P. Cầu Ông Lãnh'
+].join('\n');
+const TPL_VERSION = 3; // tăng khi đổi mẫu "Thẻ thành viên" để thay mẫu đã lưu
 
 const DEFAULT_SETTINGS = {
   brand: 'FEN IZAKAYA',
@@ -51,7 +67,7 @@ const DEFAULT_SETTINGS = {
   pointsValidYears: 1, // điểm tính theo NĂM THÀNH VIÊN (kể từ ngày đăng ký, lặp lại mỗi năm): điểm phát sinh trong một năm có hiệu lực đến ngày kỷ niệm đăng ký kế tiếp (1 = hết hạn vào kỷ niệm kế tiếp)
   // Mẫu tin nhắn gửi nhanh qua Zalo / SMS / Facebook. Biến: {ten} {hang} {quan} {the}
   messageTemplates: [
-    { name: 'Chúc mừng sinh nhật', text: 'Xin chào {ten}, {quan} xin chúc mừng sinh nhật anh/chị! Mời anh/chị ghé quán trong tháng sinh nhật để nhận quà tặng đặc biệt dành cho thành viên hạng {hang}.' },
+    { name: 'Chúc mừng sinh nhật', text: TPL_BDAY },
     { name: 'Cảm ơn sau khi ghé quán', text: 'Cảm ơn {ten} đã ghé {quan}. Rất mong nhận được góp ý của anh/chị để chúng tôi phục vụ tốt hơn. Hẹn gặp lại anh/chị!' },
     { name: 'Mời quay lại', text: 'Xin chào {ten}, lâu rồi {quan} chưa được đón anh/chị. Mời anh/chị ghé quán, chúng tôi có nhiều món mới và ưu đãi dành riêng cho thành viên hạng {hang}.' },
     { name: 'Thẻ thành viên', text: TPL_CARD }
@@ -177,9 +193,11 @@ async function getSettings(pool) {
   s.terms = (fresh && Array.isArray(v.terms) ? v.terms : DEFAULT_SETTINGS.terms).map((t) => String(t || '').trim().substring(0, 300)).filter(Boolean).slice(0, 10);
   s.messageTemplates = (Array.isArray(v.messageTemplates) ? v.messageTemplates : DEFAULT_SETTINGS.messageTemplates)
     .map((t) => ({ name: String(t.name || '').trim().substring(0, 60), text: String(t.text || '').trim().substring(0, 2000) })).filter((t) => t.name && t.text).slice(0, 12);
-  if (Number(v.tplVersion || 0) < TPL_VERSION) { // thay mẫu "Thẻ thành viên" đã lưu bằng nội dung mới
-    const k = s.messageTemplates.findIndex((t) => t.name === 'Thẻ thành viên');
-    if (k >= 0) s.messageTemplates[k] = { name: 'Thẻ thành viên', text: TPL_CARD }; else s.messageTemplates.push({ name: 'Thẻ thành viên', text: TPL_CARD });
+  if (Number(v.tplVersion || 0) < TPL_VERSION) { // thay mẫu "Thẻ thành viên" và "Chúc mừng sinh nhật" đã lưu bằng nội dung mới
+    for (const [name, text] of [['Chúc mừng sinh nhật', TPL_BDAY], ['Thẻ thành viên', TPL_CARD]]) {
+      const k = s.messageTemplates.findIndex((t) => t.name === name);
+      if (k >= 0) s.messageTemplates[k] = { name, text }; else s.messageTemplates.push({ name, text });
+    }
   }
   return s;
 }
