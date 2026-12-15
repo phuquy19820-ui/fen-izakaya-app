@@ -5,6 +5,11 @@ import SearchSelect from '../components/SearchSelect';
 import BranchNav from '../components/BranchNav';
 import NewDishModal from '../components/NewDishModal';
 import NewMaterialModal from '../components/NewMaterialModal';
+import { EXT_LATEST } from '../components/version';
+
+const verNum = (v) => String(v || '0').split('.').map((x) => Number(x) || 0).reduce((a, x, k) => a + x / Math.pow(1000, k), 0);
+// bản cũ (app-bridge báo 1.2.0 hoặc không báo) coi như cần cập nhật
+const extOutdated = (v) => !v || v === '1.2.0' || verNum(v) < verNum(EXT_LATEST);
 
 export default function SyncCukcuk() {
   const router = useRouter();
@@ -39,7 +44,7 @@ export default function SyncCukcuk() {
   useEffect(() => {
     const onMsg = (e) => {
       if (e.source !== window || !e.data || e.data.source !== 'FEN_EXT') return;
-      if (e.data.type === 'READY') setExt((x) => ({ ...x, installed: true }));
+      if (e.data.type === 'READY') setExt((x) => ({ ...x, installed: true, version: e.data.version }));
       if (e.data.type === 'STATUS') {
         setExt((x) => ({ ...x, installed: true, ...e.data.payload }));
         if (e.data.payload.status === 'done') fetchSalesStatus();
@@ -292,8 +297,14 @@ Gõ mã chi nhánh "${branch}" để xác nhận:`);
                     {ext.status === 'done' && ext.result && ` Ghép được ${ext.result.matchedCodes}/${ext.result.totalCodes} mã món.`}
                   </p>
                 )}
+                {ext.installed && extOutdated(ext.version) && (
+                  <div className="bg-orange-50 border-2 border-orange-400 rounded p-3 text-sm text-orange-900">
+                    <p className="font-bold">🔔 Có bản cập nhật tiện ích mới: {EXT_LATEST} (bạn đang dùng {ext.version && ext.version !== '1.2.0' ? ext.version : 'bản cũ'})</p>
+                    <p className="mt-1">Bản mới có thêm: đồng bộ ngày sinh khách hàng từ CUKCUK vào CRM. Cách cập nhật: <a href="/fen-cukcuk-extension.zip" download className="text-blue-700 underline font-bold">⬇ tải tiện ích (.zip)</a>, giải nén ghi đè lên thư mục cũ, rồi vào <b>chrome://extensions</b> bấm ⟳ (tải lại) ở tiện ích "Fen Izakaya - Đồng bộ CUKCUK" và F5 trang này.</p>
+                  </div>
+                )}
                 <p className="text-xs text-gray-600">
-                  Tiện ích Chrome bản mới nhất <b>1.9.1</b>: <a href="/fen-cukcuk-extension.zip" download className="text-blue-700 underline font-bold">⬇ Tải tiện ích (.zip)</a>
+                  Tiện ích Chrome bản mới nhất <b>{EXT_LATEST}</b>: <a href="/fen-cukcuk-extension.zip" download className="text-blue-700 underline font-bold">⬇ Tải tiện ích (.zip)</a>
                   {ext.installed ? ' · Nếu doanh thu hiện 0 hoặc thiếu công nợ, hãy tải bản này, giải nén ghi đè lên thư mục cũ rồi bấm ⟳ ở chrome://extensions.' : ''}
                 </p>
                 {!ext.installed && (
