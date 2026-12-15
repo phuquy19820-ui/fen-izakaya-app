@@ -67,6 +67,7 @@ export default function CrmCustomers({ meta, go, isManager, branch = '' }) {
       <Card pad={false} title={data ? `${num(data.total)} khách · tổng chi tiêu ${money(data.totalSpend)} đ` : 'Khách hàng'} right={loading ? <span className="text-xs text-gray-500">Đang tải…</span> : null}>
         <Table rows={data ? data.items : []} rowKey={(r) => r.id} onRow={(r) => go('customer', r.id)} empty={loading ? 'Đang tải…' : 'Không có khách nào phù hợp bộ lọc. Khách được tạo tự động từ hóa đơn đã đồng bộ, hoặc bấm "+ Thêm khách".'} cols={[
           { label: 'Khách hàng', render: (r) => <div><div className="font-semibold">{r.name}{r.status === 'vip' ? ' ⭐' : ''}</div><div className="text-xs text-gray-500">{r.memberCode}{r.phone ? ' · ' + r.phone : ''}{r.phoneIssue ? <span title="Số điện thoại sai định dạng (di động 10 số) — kiểm tra lại để liên hệ được khách" className="text-orange-600 font-bold"> ⚠ SĐT?</span> : null}{r.source ? ' · ' + r.source : ''}</div></div> },
+          { label: 'Ngày sinh', render: (r) => (r.birthday ? <span className="whitespace-nowrap">{fmtDate(r.birthday)}</span> : <span className="text-gray-300">—</span>) },
           { label: 'Hạng', render: (r) => <TierBadge tier={r.tier} name={r.tierName} /> },
           { label: 'Phân khúc', render: (r) => <SegmentBadge segment={r.segment} label={meta.segments[r.segment]} /> },
           { label: 'RFM', render: (r) => <RfmBadge rfm={r.rfm} /> },
