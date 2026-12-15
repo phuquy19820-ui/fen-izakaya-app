@@ -8,6 +8,25 @@ const KNOWN_TOKENS = new Set(['FB', 'FACEBOOK', 'IG', 'INSTAGRAM', 'TT', 'TIKTOK
 
 const PARSE_VERSION = 2;
 
+// Mẫu tin gửi thẻ thành viên (biến: {ten} {hang} {the})
+const TPL_CARD = [
+  'Thẻ thành viên',
+  '',
+  'Xin chào {ten}, bộ phận CSKH FEN Group xin phép gửi đến quý khách hàng thẻ thành viên FEN IZAKAYA (hạng {hang})',
+  'Quyền lợi hạng thẻ, khách hàng vui lòng xem qua link: {the}',
+  '',
+  'Khi thực hiện thanh toán tại các chi nhánh hệ thống FEN Group, quý khách vui lòng đọc SĐT đã đăng ký, hoặc đưa hình ảnh thẻ member để được áp dụng ưu đãi, và tích luỹ điểm chi tiêu',
+  '',
+  'Hệ thống các chi nhánh Fen Group',
+  '',
+  '✅ Fen Izakaya - Quán Nhậu Izakaya Tokyo x Hà Nội - 240 Lý Tự Trọng, P. Bến Thành',
+  '',
+  '✅ Fen Restaurant - Nhà Hàng Ẩm Thực Việt Fusion Chuyên Tổ Chức Tiệc - 91 Phạm Văn Chiêu - P. An Hội Tây',
+  '',
+  '✅ Thượng Yến by Fen - Tinh hoa Yến Việt Cùng Phong Vị Ẩm Thực Á Đông - 110 Trần Đình Xu - P. Cầu Ông Lãnh'
+].join('\n');
+const TPL_VERSION = 2; // tăng khi đổi mẫu "Thẻ thành viên" để thay mẫu đã lưu
+
 const DEFAULT_SETTINGS = {
   brand: 'FEN IZAKAYA',
   // Chính sách hạng thành viên FEN (v5): Silver (cơ bản, khi để lại thông tin) -> Gold (Vàng) -> Diamond (Kim cương).
@@ -35,7 +54,7 @@ const DEFAULT_SETTINGS = {
     { name: 'Chúc mừng sinh nhật', text: 'Xin chào {ten}, {quan} xin chúc mừng sinh nhật anh/chị! Mời anh/chị ghé quán trong tháng sinh nhật để nhận quà tặng đặc biệt dành cho thành viên hạng {hang}.' },
     { name: 'Cảm ơn sau khi ghé quán', text: 'Cảm ơn {ten} đã ghé {quan}. Rất mong nhận được góp ý của anh/chị để chúng tôi phục vụ tốt hơn. Hẹn gặp lại anh/chị!' },
     { name: 'Mời quay lại', text: 'Xin chào {ten}, lâu rồi {quan} chưa được đón anh/chị. Mời anh/chị ghé quán, chúng tôi có nhiều món mới và ưu đãi dành riêng cho thành viên hạng {hang}.' },
-    { name: 'Thẻ thành viên', text: 'Xin chào {ten}, đây là thẻ thành viên {quan} của anh/chị (hạng {hang}): {the}' }
+    { name: 'Thẻ thành viên', text: TPL_CARD }
   ],
   newDays: 30,
   winbackDays: 60,
@@ -157,7 +176,11 @@ async function getSettings(pool) {
   if (s.tiers[0]) s.tiers[0].min = 0;
   s.terms = (fresh && Array.isArray(v.terms) ? v.terms : DEFAULT_SETTINGS.terms).map((t) => String(t || '').trim().substring(0, 300)).filter(Boolean).slice(0, 10);
   s.messageTemplates = (Array.isArray(v.messageTemplates) ? v.messageTemplates : DEFAULT_SETTINGS.messageTemplates)
-    .map((t) => ({ name: String(t.name || '').trim().substring(0, 60), text: String(t.text || '').trim().substring(0, 1000) })).filter((t) => t.name && t.text).slice(0, 12);
+    .map((t) => ({ name: String(t.name || '').trim().substring(0, 60), text: String(t.text || '').trim().substring(0, 2000) })).filter((t) => t.name && t.text).slice(0, 12);
+  if (Number(v.tplVersion || 0) < TPL_VERSION) { // thay mẫu "Thẻ thành viên" đã lưu bằng nội dung mới
+    const k = s.messageTemplates.findIndex((t) => t.name === 'Thẻ thành viên');
+    if (k >= 0) s.messageTemplates[k] = { name: 'Thẻ thành viên', text: TPL_CARD }; else s.messageTemplates.push({ name: 'Thẻ thành viên', text: TPL_CARD });
+  }
   return s;
 }
 async function saveSettings(pool, body) {
@@ -177,6 +200,7 @@ async function saveSettings(pool, body) {
   for (const k of ['cardMonths', 'expiryWarnDays']) if (Number(body[k]) > 0) next[k] = Number(body[k]);
   if (Array.isArray(body.terms)) next.terms = body.terms;
   if (Array.isArray(body.messageTemplates)) next.messageTemplates = body.messageTemplates;
+  next.tplVersion = TPL_VERSION;
   if (body.brand) next.brand = String(body.brand).substring(0, 40);
   await pool.query(`INSERT INTO crm_settings (key, value) VALUES ('main', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, [JSON.stringify(next)]);
   cache.at = 0;

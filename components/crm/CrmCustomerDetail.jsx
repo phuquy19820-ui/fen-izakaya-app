@@ -67,7 +67,7 @@ export default function CrmCustomerDetail({ id, meta, go, isManager }) {
               {c.status !== 'active' && <Badge color={c.status === 'vip' ? '#d97706' : '#dc2626'}>{{ vip: 'VIP', blacklist: 'Danh sách đen', inactive: 'Ngừng chăm sóc' }[c.status]}</Badge>}
               {c.tierOverride && <Badge color="#8b5cf6">Hạng chỉnh tay</Badge>}
             </div>
-            <p className="text-sm text-gray-600 mt-1">{c.memberCode}{c.phone ? ' · 📞 ' + c.phone : ''}{c.email ? ' · ✉️ ' + c.email : ''}{c.source ? ' · Nguồn: ' + c.source : ''}{c.refBy ? ' · Giới thiệu: ' + c.refBy : ''}</p>
+            <p className="text-sm text-gray-600 mt-1">{c.memberCode}{c.phone ? ' · 📞 ' + c.phone : ''}{c.email ? ' · ✉️ ' + c.email : ''}{c.birthday ? ' · 🎂 Sinh nhật: ' + fmtDate(c.birthday) : ''}{c.source ? ' · Nguồn: ' + c.source : ''}{c.refBy ? ' · Giới thiệu: ' + c.refBy : ''}</p>
             <ContactBar customer={c} settings={d.settings} onLogged={load} />
             <div className="flex flex-wrap gap-1 mt-1">{c.tags.map((t) => <Badge key={t} color="#0ea5e9">{t}</Badge>)}</div>
           </div>
@@ -77,6 +77,7 @@ export default function CrmCustomerDetail({ id, meta, go, isManager }) {
             <Kpi label="Số lần ghé" value={num(c.visits)} sub={c.firstVisit ? 'Từ ' + fmtDate(c.firstVisit) : ''} color="#8b5cf6" />
             <Kpi label="Bill trung bình" value={money(c.avgBill) + ' đ'} sub={`${num(c.guests)} lượt khách`} color="#d97706" />
             <Kpi label="Lần ghé gần nhất" value={c.lastVisit ? fmtDate(c.lastVisit) : '—'} sub={c.recencyDays !== null ? `${c.recencyDays} ngày trước` : ''} color="#0ea5e9" />
+            <Kpi label="Ngày sinh" value={c.birthday ? fmtDate(c.birthday) : 'Chưa có'} sub={c.birthday ? '' : 'Nhập trong tab Thông tin'} color="#ec4899" />
             <Kpi label="Điểm tích lũy" value={num(c.points)} sub={c.pointsExpiring > 0 ? `${num(c.pointsExpiring)} điểm hết hạn ${fmtDate(c.pointsExpireOn)}` : `1 điểm = ${money(d.settings.pointsRate)} đ`} color="#dc2626" />
           </div>
           <Card title="Chi tiêu theo chi nhánh">

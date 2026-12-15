@@ -80,7 +80,7 @@ export default function CrmSettings({ meta, reloadMeta }) {
           {(s.messageTemplates || []).map((t, i) => (
             <div key={i} className="grid grid-cols-1 md:grid-cols-[220px_1fr_auto] gap-2 items-start">
               <input value={t.name} onChange={(e) => setS({ ...s, messageTemplates: s.messageTemplates.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} className={inputCls} placeholder="Tên mẫu" />
-              <textarea rows={2} value={t.text} onChange={(e) => setS({ ...s, messageTemplates: s.messageTemplates.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} className={inputCls} />
+              <textarea rows={t.text.length > 200 ? 9 : 2} value={t.text} onChange={(e) => setS({ ...s, messageTemplates: s.messageTemplates.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} className={inputCls} />
               <button onClick={() => setS({ ...s, messageTemplates: s.messageTemplates.filter((_, j) => j !== i) })} className="text-red-600 font-bold text-sm">Xóa</button>
             </div>
           ))}
