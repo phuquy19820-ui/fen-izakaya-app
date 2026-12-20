@@ -14,6 +14,12 @@ const num = (n) => (Number(n) || 0).toLocaleString('vi-VN', { maximumFractionDig
 const call = async (url, opts) => { const r = await fetch(url, opts); return r.json(); };
 const jsonOpts = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+function useMobile() {
+  const [m, setM] = useState(false);
+  useEffect(() => { const f = () => setM(window.innerWidth < 768); f(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  return m;
+}
+
 // ===== Phiếu đặt hàng (đúng mẫu giấy: STT - Tên hàng - [Quy cách] - ĐVT - Số lượng tồn - Số lượng đặt) =====
 // Phiếu liệt kê sẵn tất cả NVL theo nhóm hàng CUKCUK. Chỉ các mã có số lượng đặt mới được lưu.
 function OrderForm({ branch, branchName, dept, goDate, date }) {
@@ -24,6 +30,7 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
   const [q, setQ] = useState('');
   const [onlyOrdered, setOnlyOrdered] = useState(false);
   const [cycleF, setCycleF] = useState('');
+  const mobile = useMobile();
   const load = useCallback(() => {
     setOrder(null); setDirty(false); setMsg('');
     call(`/api/dept-orders/${branch}/${dept}/${date}`).then((j) => (j.success ? setOrder(j.data) : setMsg(j.message))).catch((e) => setMsg(e.message));
@@ -51,23 +58,23 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
   const total = order.groups.reduce((a, g) => a + g.items.filter((it) => Number(it.orderQty) > 0).length, 0);
   const withSpec = dept === 'kitchen';
   const needle = q.trim().toLowerCase();
-  const show = (it) => (!needle || it.name.toLowerCase().includes(needle)) && (!onlyOrdered || Number(it.orderQty) > 0) && (!cycleF || it.cycle === cycleF);
+  const show = (it) => (!needle || it.name.toLowerCase().includes(needle) || String(it.code || '').toLowerCase().includes(needle)) && (!onlyOrdered || Number(it.orderQty) > 0) && (!cycleF || it.cycle === cycleF);
 
   return (
     <div className="space-y-2">
-      <div className="no-print bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2">
+      <div className="no-print bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2" style={mobile ? { fontSize: 16 } : undefined}>
         <button onClick={() => goDate(addDays(date, -1))} className="px-2 py-1 border rounded font-bold">◀</button>
         <input type="date" value={date} onChange={(e) => e.target.value && goDate(e.target.value)} className="border rounded px-2 py-1" />
         <button onClick={() => goDate(addDays(date, 1))} className="px-2 py-1 border rounded font-bold">▶</button>
         <button onClick={() => goDate(todayVn())} className="px-2 py-1 border rounded font-bold">Hôm nay</button>
         <span className="px-2 py-1 rounded font-bold text-white text-xs" style={{ background: st[1] }}>{st[0]}</span>
         <span className="text-xs text-gray-600"><b>{total}</b> mặt hàng đã đặt</span>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Tìm tên hàng…" className="border rounded px-2 py-1 w-56" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Tìm tên hoặc mã hàng…" className="border rounded px-2 py-1 w-full sm:w-56" style={{ fontSize: 16 }} />
         <select value={cycleF} onChange={(e) => setCycleF(e.target.value)} className="border rounded px-2 py-1 text-xs" title="Lọc theo chu kỳ đặt hàng">
           <option value="">Chu kỳ: Tất cả</option><option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option>
         </select>
         <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={onlyOrdered} onChange={(e) => setOnlyOrdered(e.target.checked)} /> Chỉ hiện mã đã đặt</label>
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap gap-2" style={mobile ? { display: 'none' } : undefined}>
           <button disabled={busy} onClick={save} className="px-4 py-1.5 rounded font-bold bg-green-600 text-white disabled:opacity-50">{busy ? '⏳ Đang lưu…' : '💾 Lưu phiếu đặt hàng'}</button>
           <button onClick={() => window.print()} className="px-3 py-1.5 rounded font-bold border bg-white">🖨 In phiếu</button>
         </div>
@@ -76,6 +83,55 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
       {dirty && <p className="no-print text-xs text-orange-600 font-bold">Có thay đổi chưa lưu — bấm "Lưu phiếu đặt hàng". Chỉ các mã có số lượng đặt mới được lưu và cộng vào báo cáo.</p>}
       {order.groups.length === 0 && <p className="no-print bg-yellow-50 border border-yellow-300 rounded p-3 text-sm">Chưa có NVL / hàng hóa nào thuộc phiếu này trong chi nhánh. Hãy đồng bộ CUKCUK (có báo cáo tồn kho) để có danh mục.</p>}
 
+      {mobile ? (
+        <div className="bg-white border rounded" style={{ paddingBottom: 70 }}>
+          <div className="px-3 py-2 border-b text-center">
+            <div className="font-bold" style={{ fontFamily: 'Times New Roman, serif', fontSize: 17 }}>{DEPT_TITLE[dept]}</div>
+            <div className="text-xs text-gray-600">Ngày đặt hàng: <b>{vn(date)}</b> · Chi nhánh: <b>{branchName}</b></div>
+          </div>
+          {order.groups.map((g, gi) => {
+            const rows = g.items.map((it, ii) => ({ it, ii })).filter(({ it }) => show(it));
+            if (rows.length === 0) return null;
+            return (
+              <div key={gi}>
+                <div className="sticky bg-gray-100 border-y px-3 py-1.5 flex items-center gap-2" style={{ top: 0, zIndex: 5 }}>
+                  <b className="flex-1 text-sm">{g.name.toUpperCase()} <span className="font-normal text-gray-500">({rows.length})</span></b>
+                  <select value="" onChange={(e) => e.target.value && setCycle(gi, -1, e.target.value)} className="border rounded text-xs px-1 py-1" style={{ fontSize: 16, maxWidth: 150 }}>
+                    <option value="">Chu kỳ cả nhóm…</option><option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option>
+                  </select>
+                </div>
+                {rows.map(({ it, ii }) => (
+                  <div key={it.materialId} className={`px-3 py-2 border-b ${Number(it.orderQty) > 0 ? 'bg-green-50' : ''}`}>
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-semibold" style={{ fontSize: 15, lineHeight: 1.25 }}>{it.name}</div>
+                        <div className="text-xs text-gray-500 break-all">{it.code}</div>
+                        <div className="text-xs text-gray-700">ĐVT: <b>{it.unit}</b>{it.spec ? ` · Quy cách: ${it.spec}` : ''}</div>
+                      </div>
+                      <select value={it.cycle} onChange={(e) => setCycle(gi, ii, e.target.value)} className="border rounded px-1 py-1 font-bold" style={{ fontSize: 14, color: CYCLE_COLOR[it.cycle] }}>
+                        <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option>
+                      </select>
+                    </div>
+                    <div className="flex gap-3 mt-1.5">
+                      <label className="flex-1 text-xs text-gray-600">Tồn
+                        <input type="number" step="any" min="0" inputMode="decimal" value={it.stockQty} onChange={(e) => setVal(gi, ii, 'stockQty', e.target.value)} className="w-full border rounded px-2 text-right" style={{ fontSize: 18, height: 42 }} />
+                      </label>
+                      <label className="flex-1 text-xs font-bold text-green-800">Đặt
+                        <input type="number" step="any" min="0" inputMode="decimal" value={it.orderQty} onChange={(e) => setVal(gi, ii, 'orderQty', e.target.value)} className={`w-full border-2 rounded px-2 text-right font-bold ${Number(it.orderQty) > 0 ? 'border-green-500 bg-white' : 'border-gray-300'}`} style={{ fontSize: 18, height: 42 }} />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+          <div className="px-3 py-2"><input value={order.note || ''} onChange={(e) => { setDirty(true); setOrder({ ...order, note: e.target.value }); }} placeholder="Ghi chú thêm (nếu có)" className="border rounded w-full px-2 py-2" style={{ fontSize: 16 }} /></div>
+          <div className="fixed left-0 right-0 bottom-0 bg-white border-t px-3 py-2 flex items-center gap-3" style={{ zIndex: 40, paddingBottom: 'max(8px, env(safe-area-inset-bottom))' }}>
+            <div className="text-xs text-gray-600"><b className="text-base text-green-700">{total}</b><br />mã đã đặt</div>
+            <button disabled={busy} onClick={save} className="flex-1 rounded-lg font-bold bg-green-600 text-white disabled:opacity-50" style={{ height: 46, fontSize: 16 }}>{busy ? '⏳ Đang lưu…' : '💾 Lưu phiếu đặt hàng'}</button>
+          </div>
+        </div>
+      ) : (
       <div className="order-sheet bg-white border rounded p-6 mx-auto" style={{ maxWidth: 860 }}>
         <h1 className="text-center font-bold text-xl mb-4" style={{ fontFamily: 'Times New Roman, serif' }}>{DEPT_TITLE[dept]}</h1>
         <div className="flex justify-between text-sm mb-1" style={{ fontFamily: 'Times New Roman, serif' }}>
@@ -140,6 +196,7 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
           <div><div className="font-bold">Trưởng bộ phận</div><div className="mt-10"></div></div>
         </div>
       </div>
+      )}
     </div>
   );
 }
@@ -212,13 +269,13 @@ export default function DeptOrders() {
         <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
         <style>{`@media print { .no-print, nav, header, .print-hide { display: none !important; } body { background: #fff !important; } .order-sheet { border: none !important; max-width: none !important; } input { border: none !important; background: transparent !important; } select.cycle-sel { appearance: none; -webkit-appearance: none; border: none !important; } }`}</style>
       </Head>
-      <div className="min-h-screen bg-gray-100 text-sm">
-        <header className="px-6 py-3 text-center text-white" style={{ backgroundColor: '#1e3a8a' }}>
+      <div className="min-h-screen bg-gray-100 text-sm" style={{ overflowX: 'hidden' }}>
+        <header className="pl-14 pr-3 sm:px-6 py-3 text-center text-white" style={{ backgroundColor: '#1e3a8a' }}>
           <h1 className="text-lg font-bold tracking-wide">ĐẶT HÀNG BẾP / VẬN HÀNH</h1>
           <p className="text-xs opacity-80">Chi nhánh: {branchInfo?.branch_name || branch} · nhập tồn và số lượng đặt mỗi ngày</p>
         </header>
         <BranchNav branch={branch} active="orders" branchName={branchInfo?.branch_name} />
-        <div className="p-4 space-y-2" style={{ maxWidth: 1200, margin: '0 auto' }}>
+        <div className="p-2 sm:p-4 space-y-2" style={{ maxWidth: 1200, margin: '0 auto', overflowX: 'hidden' }}>
           <h2 className="no-print font-bold text-base text-gray-800">{titles[tab]}</h2>
           {!branch ? <p>Chưa chọn chi nhánh.</p> : (tab === 'kitchen' || tab === 'ops') ? (
             <OrderForm key={tab} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} goDate={setDate} />

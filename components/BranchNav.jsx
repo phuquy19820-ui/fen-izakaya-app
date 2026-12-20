@@ -63,20 +63,20 @@ export default function BranchNav({ branch, active, branchName }) {
   }, []);
   const childActive = (c, it) => cur.path === c.href && (c.tab ? cur.tab === c.tab || (!cur.tab && c === it.children[0]) : true);
   return (
-    <nav ref={ref} className="bg-white border-b px-6 py-2 flex flex-wrap items-center gap-2 text-sm relative z-30">
+    <nav ref={ref} className="bg-white border-b px-3 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-sm relative z-30">
       <a href="/" className="text-gray-500 hover:text-blue-700 mr-2">← Chi nhánh{branchName ? `: ${branchName}` : ''}</a>
       {NAV_ITEMS.filter((it) => canUse(user, it.perm || it.key)).map((it) => {
         const on = active === it.key;
         const cls = `px-3 py-1.5 rounded font-bold ${on ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`;
         if (!it.children) return <a key={it.key} href={hrefOf(it, branch)} className={cls}>{it.label}</a>;
         return (
-          <div key={it.key} className="relative" onMouseEnter={() => setOpen(it.key)} onMouseLeave={() => setOpen((o) => (o === it.key ? '' : o))}>
+          <div key={it.key} className="sm:relative" onMouseEnter={() => setOpen(it.key)} onMouseLeave={() => setOpen((o) => (o === it.key ? '' : o))}>
             <button type="button" onClick={() => setOpen((o) => (o === it.key ? '' : it.key))} className={cls}>{it.label} <span className="text-xs">▾</span></button>
             {open === it.key && (
-              <div className="absolute left-0 top-full pt-1 min-w-[260px]">
+              <div className="absolute left-3 right-3 sm:right-auto sm:left-0 top-full pt-1" style={{ minWidth: 240 }}>
                 <div className="bg-white border rounded-lg shadow-lg py-1">
                   {it.children.map((c) => (
-                    <a key={c.label} href={hrefOf(c, branch)} className={`block px-4 py-2 whitespace-nowrap hover:bg-blue-50 ${on && childActive(c, it) ? 'font-bold text-blue-700 bg-blue-50' : 'text-gray-700'}`}>{c.label}</a>
+                    <a key={c.label} href={hrefOf(c, branch)} className={`block px-4 py-3 hover:bg-blue-50 ${on && childActive(c, it) ? 'font-bold text-blue-700 bg-blue-50' : 'text-gray-700'}`}>{c.label}</a>
                   ))}
                 </div>
               </div>

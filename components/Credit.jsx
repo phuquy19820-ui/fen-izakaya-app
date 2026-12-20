@@ -25,6 +25,7 @@ export default function Credit({ variant = 'badge' }) {
         .fen-credit .t{font-size:12px;color:#475569;line-height:1.25}
         .fen-credit .t b{color:#0f172a;font-size:14px}
         @media (max-width:900px){.fen-credit .t{display:none}.fen-credit{padding:3px}}
+        @media (max-width:640px){.fen-credit{position:absolute;left:6px;top:6px;padding:2px;box-shadow:none}.fen-credit img{height:34px}}
         @media print{.fen-credit{display:none!important}}
       `}</style>
       <div className="fen-credit">
