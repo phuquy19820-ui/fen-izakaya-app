@@ -637,6 +637,7 @@ export default function PurchaseBooks() {
   const router = useRouter();
   const { branch } = router.query;
   const [tab, setTab] = useState('daily');
+  useEffect(() => { const t = router.query.tab; if (t && ['daily','book','orders','compare','price','units'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   const [branchInfo, setBranchInfo] = useState(null);
   const [lines, setLines] = useState([]);
   const [stockItems, setStockItems] = useState([]);
@@ -692,11 +693,7 @@ export default function PurchaseBooks() {
         </header>
         <BranchNav branch={branch} active="books" branchName={branchInfo?.branch_name} />
         <div className="p-4 space-y-2" style={{ maxWidth: 1800, margin: '0 auto' }}>
-          <div className="flex flex-wrap gap-2">
-            {TABS.map((t) => (
-              <button key={t.key} onClick={() => setTab(t.key)} className={`px-3 py-1.5 rounded font-bold border ${tab === t.key ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>{t.label}</button>
-            ))}
-          </div>
+          <h2 className="font-bold text-base text-gray-800">{(TABS.find((t) => t.key === tab) || {}).label}</h2>
           <GroupBar group={group} onChange={setGroup} stats={groupStats} note="Áp dụng cho tất cả các tab bên dưới · số mặt hàng gồm cả hàng có trong Tồn kho" />
           {tab !== 'units' && tab !== 'price' && (
             <DateRangeBar from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} onApply={apply} minDate={minDate} maxDate={maxDate}>

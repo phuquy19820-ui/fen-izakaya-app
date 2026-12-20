@@ -93,6 +93,7 @@ export default function RevenueReport() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('dash');
+  useEffect(() => { const t = router.query.tab; if (t && ['dash','month','cust','cmp','speed'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
   const [cmp, setCmp] = useState('auto');
@@ -284,9 +285,7 @@ export default function RevenueReport() {
           </div>
           {data && !empty && data.itemMode && <p className="bg-yellow-50 border border-yellow-300 text-yellow-900 rounded p-2">Đang lọc theo nhóm món: doanh thu là tiền hàng của các món được lọc (đã trừ khuyến mại món), số HĐ là số hóa đơn có món đó, chưa cộng phí dịch vụ.</p>}
 
-          <div className="flex flex-wrap gap-2">
-            {TABS.map((t) => <button key={t.key} onClick={() => setTab(t.key)} className={`px-3 py-1.5 rounded font-bold border ${tab === t.key ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>{t.label}</button>)}
-          </div>
+          <h2 className="font-bold text-base text-gray-800">{(TABS.find((t) => t.key === tab) || {}).label}</h2>
 
           {loading && <p className="p-4 text-gray-600">Đang tải…</p>}
           {error && <p className="p-3 bg-red-50 text-red-700 rounded border border-red-300">❌ {error}</p>}

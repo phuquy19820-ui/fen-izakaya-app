@@ -1,34 +1,90 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { canUse } from './permissions';
 
-const ITEMS = [
-  { key: 'plan', href: '/purchase-plan', label: '📊 Kế hoạch mua' },
-  { key: 'sales', href: '/sales-report', label: '💰 Doanh thu theo món' },
-  { key: 'revenue', href: '/revenue-report', label: '📈 Báo cáo doanh thu' },
+// Menu chính: mục có `children` là danh sách xổ xuống gom các tab báo cáo của mục đó.
+// Trang đích đọc tham số ?tab=... để mở đúng tab.
+export const NAV_ITEMS = [
+  { key: 'plan', href: '/purchase-plan', label: '📊 Kế hoạch mua', children: [
+    { label: 'Kế hoạch mua hàng', href: '/purchase-plan' },
+    { label: 'Báo cáo tiêu hao NVL theo định lượng', href: '/material-usage' },
+    { label: 'Xuất – nhập – tồn NVL / hàng hóa / CCDC', href: '/material-stock' }
+  ] },
+  { key: 'orders', perm: 'kitchen', href: '/dept-orders', label: '📝 Đặt hàng', children: [
+    { label: 'Phiếu đặt hàng Bếp', href: '/dept-orders', tab: 'kitchen' },
+    { label: 'Phiếu đặt hàng Vận hành', href: '/dept-orders', tab: 'ops' },
+    { label: 'Tổng hợp đặt hàng theo ngày', href: '/dept-orders', tab: 'summary' },
+    { label: 'Thiết lập mẫu phiếu đặt hàng', href: '/dept-orders', tab: 'setup' },
+    { label: 'Theo dõi giao hàng Bếp (so với đơn)', href: '/kitchen-orders' }
+  ] },
+  { key: 'sales', href: '/sales-report', label: '💰 Doanh thu theo món', children: [
+    { label: 'Theo món', href: '/sales-report', tab: 'dish' },
+    { label: 'Theo ngày', href: '/sales-report', tab: 'day' }
+  ] },
+  { key: 'revenue', href: '/revenue-report', label: '📈 Báo cáo doanh thu', children: [
+    { label: 'Dashboard', href: '/revenue-report', tab: 'dash' },
+    { label: 'Báo cáo tháng', href: '/revenue-report', tab: 'month' },
+    { label: 'Nhóm khách', href: '/revenue-report', tab: 'cust' },
+    { label: 'So sánh tăng/giảm', href: '/revenue-report', tab: 'cmp' },
+    { label: 'Tốc độ bán món', href: '/revenue-report', tab: 'speed' }
+  ] },
   { key: 'stock', href: '/stock-report', label: '📦 Tồn kho' },
-  { key: 'suppliers', href: '/suppliers', label: '🚚 Nhà cung cấp' },
-  { key: 'books', href: '/purchase-books', label: '📒 Sổ mua hàng' },
-  { key: 'payables', href: '/payables', label: '💳 Công nợ NCC' },
+  { key: 'suppliers', href: '/suppliers', label: '🚚 Nhà cung cấp', children: [
+    { label: 'Theo nhà cung cấp', href: '/suppliers', tab: 'suppliers' },
+    { label: 'Theo nguyên vật liệu', href: '/suppliers', tab: 'materials' }
+  ] },
+  { key: 'books', href: '/purchase-books', label: '📒 Sổ mua hàng', children: [
+    { label: 'Mua hàng theo NVL từng ngày', href: '/purchase-books', tab: 'daily' },
+    { label: 'Sổ nhập hàng theo NCC & NVL', href: '/purchase-books', tab: 'book' },
+    { label: 'Sổ theo dõi đơn đặt hàng', href: '/purchase-books', tab: 'orders' },
+    { label: 'Nhập thực tế so với đơn đặt hàng', href: '/purchase-books', tab: 'compare' },
+    { label: 'So sánh đơn giá mua', href: '/purchase-books', tab: 'price' },
+    { label: 'Đơn vị tính quy đổi', href: '/purchase-books', tab: 'units' }
+  ] },
+  { key: 'payables', href: '/payables', label: '💳 Công nợ NCC', children: [
+    { label: 'Công nợ theo NCC', href: '/payables', tab: 'debt' },
+    { label: 'Chứng từ chi', href: '/payables', tab: 'pay' }
+  ] },
   { key: 'cashflow', perm: 'payables', href: '/cashflow', label: '💹 Phân tích dòng tiền' },
-  { key: 'kitchen', href: '/kitchen-orders', label: '🍳 Đặt hàng Bếp' },
   { key: 'sync', href: '/sync-cukcuk', label: '🔄 Đồng bộ & ghép món' }
 ];
 
+const hrefOf = (it, branch) => `${it.href}?branch=${branch || ''}${it.tab ? `&tab=${it.tab}` : ''}`;
+
 export default function BranchNav({ branch, active, branchName }) {
   const { user } = useAuth();
+  const [open, setOpen] = useState('');
+  const [cur, setCur] = useState({ path: '', tab: '' });
+  const ref = useRef(null);
+  useEffect(() => {
+    try { const q = new URLSearchParams(window.location.search); setCur({ path: window.location.pathname, tab: q.get('tab') || '' }); } catch (e) { /* bỏ qua */ }
+    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(''); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+  const childActive = (c, it) => cur.path === c.href && (c.tab ? cur.tab === c.tab || (!cur.tab && c === it.children[0]) : true);
   return (
-    <nav className="bg-white border-b px-6 py-2 flex flex-wrap items-center gap-2 text-sm">
+    <nav ref={ref} className="bg-white border-b px-6 py-2 flex flex-wrap items-center gap-2 text-sm relative z-30">
       <a href="/" className="text-gray-500 hover:text-blue-700 mr-2">← Chi nhánh{branchName ? `: ${branchName}` : ''}</a>
-      {ITEMS.filter((it) => canUse(user, it.perm || it.key)).map((it) => (
-        <a
-          key={it.key}
-          href={`${it.href}?branch=${branch || ''}`}
-          className={`px-3 py-1.5 rounded font-bold ${active === it.key ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
-        >
-          {it.label}
-        </a>
-      ))}
+      {NAV_ITEMS.filter((it) => canUse(user, it.perm || it.key)).map((it) => {
+        const on = active === it.key;
+        const cls = `px-3 py-1.5 rounded font-bold ${on ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`;
+        if (!it.children) return <a key={it.key} href={hrefOf(it, branch)} className={cls}>{it.label}</a>;
+        return (
+          <div key={it.key} className="relative" onMouseEnter={() => setOpen(it.key)} onMouseLeave={() => setOpen((o) => (o === it.key ? '' : o))}>
+            <button type="button" onClick={() => setOpen((o) => (o === it.key ? '' : it.key))} className={cls}>{it.label} <span className="text-xs">▾</span></button>
+            {open === it.key && (
+              <div className="absolute left-0 top-full pt-1 min-w-[260px]">
+                <div className="bg-white border rounded-lg shadow-lg py-1">
+                  {it.children.map((c) => (
+                    <a key={c.label} href={hrefOf(c, branch)} className={`block px-4 py-2 whitespace-nowrap hover:bg-blue-50 ${on && childActive(c, it) ? 'font-bold text-blue-700 bg-blue-50' : 'text-gray-700'}`}>{c.label}</a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </nav>
   );
 }

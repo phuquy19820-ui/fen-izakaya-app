@@ -168,6 +168,12 @@ export default function PurchasePlanMisaUI() {
     return savePlanWith(adj, pri, true);
   };
 
+  const addDeptQty = () => {
+    const rows = planData.filter((r) => r.dept_qty > 0);
+    if (rows.length === 0) { window.alert('Chưa có phiếu đặt hàng Bếp/Vận hành nào (đã gửi/duyệt) trong kỳ kế hoạch này.'); return; }
+    if (!window.confirm(`Cộng số lượng Bếp/Vận hành đã đặt vào cột "Thực mua" cho ${rows.length} NVL? (Số "Thực mua" hiện tại sẽ được cộng thêm.)`)) return;
+    setAdjustments((a) => { const n = { ...a }; rows.forEach((r) => { n[r.material_id] = Math.round(((n[r.material_id] !== undefined ? n[r.material_id] : (r.suggested_qty || 0)) + r.dept_qty) * 100) / 100; }); return n; });
+  };
   const qtyOf = (r) => (adjustments[r.material_id] !== undefined ? adjustments[r.material_id] : (r.suggested_qty || 0));
   const priceOf = (r) => (priceEdits[r.material_id] !== undefined ? priceEdits[r.material_id] : (r.unit_cost || 0));
 
@@ -196,6 +202,8 @@ export default function PurchasePlanMisaUI() {
     { key: 'unit', label: 'ĐVT', width: 54, type: 'select', get: (r) => r.unit_purchase, align: 'center' },
     { key: 'stock', label: 'Tồn', width: 62, type: 'number', align: 'right', get: (r) => r.opening_stock, render: (r) => fix2(r.opening_stock) },
     { key: 'suggested', label: 'Đề xuất', width: 74, type: 'number', align: 'right', get: (r) => r.suggested_qty, render: (r) => <span className="font-bold text-yellow-800">{fix2(r.suggested_qty)}</span> },
+    { key: 'dept', label: 'Bếp/VH đặt', width: 84, type: 'number', align: 'right', get: (r) => r.dept_qty || 0,
+      render: (r) => (r.dept_qty > 0 ? <span className="font-bold text-purple-700" title={`Bếp đặt ${fix2(r.dept_qty_kitchen)} · Vận hành đặt ${fix2(r.dept_qty_ops)} (phiếu đặt hàng trong kỳ kế hoạch)`}>{fix2(r.dept_qty)}</span> : <span className="text-gray-300">-</span>) },
     {
       key: 'qty', label: 'Thực mua', width: 88, type: 'number', align: 'right', get: qtyOf, noTitle: true,
       render: (r) => (
@@ -277,6 +285,7 @@ export default function PurchasePlanMisaUI() {
             <button onClick={generatePurchasePlan} disabled={generating} className="bg-yellow-600 hover:bg-yellow-700 px-3 py-1.5 rounded font-bold disabled:opacity-50">
               {generating ? '⏳ Đang tính...' : '🔄 Tạo Kế Hoạch'}
             </button>
+            <button onClick={addDeptQty} title="Cộng số lượng Bếp/Vận hành đã đặt vào cột Thực mua (chỉ bấm 1 lần cho mỗi lần cập nhật phiếu)" className="bg-white text-purple-800 hover:bg-purple-50 px-3 py-1.5 rounded font-bold">➕ Cộng đặt hàng Bếp/VH</button>
             <button onClick={savePlan} disabled={saving} className="bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded font-bold disabled:opacity-50">
               {saving ? '⏳ Đang lưu...' : `💾 Lưu Kế Hoạch${unsavedPrices ? ` (${unsavedPrices} giá sửa)` : ''}`}
             </button>

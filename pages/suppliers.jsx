@@ -16,6 +16,7 @@ export default function Suppliers() {
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('suppliers');
+  useEffect(() => { const t = router.query.tab; if (t && ['suppliers','materials'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   const [fS, setFS] = useState({});
   const [sS, setSS] = useState({ key: 'last', dir: 'desc' });
   const [fM, setFM] = useState({});
@@ -84,10 +85,7 @@ export default function Suppliers() {
         </header>
         <BranchNav branch={branch} active="suppliers" branchName={branchInfo?.branch_name} />
         <div className="p-4 space-y-2" style={{ maxWidth: 1600, margin: '0 auto' }}>
-          <div className="flex gap-2">
-            <button onClick={() => setTab('suppliers')} className={`px-3 py-1.5 rounded font-bold border ${tab === 'suppliers' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>🚚 Theo nhà cung cấp ({suppliers.length})</button>
-            <button onClick={() => setTab('materials')} className={`px-3 py-1.5 rounded font-bold border ${tab === 'materials' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>🥩 Theo nguyên vật liệu ({matRows.length}, {new Set(matRows.map((r) => r.item_code)).size} mặt hàng)</button>
-          </div>
+          <h2 className="font-bold text-base text-gray-800">{tab === 'materials' ? `🥩 Theo nguyên vật liệu (${matRows.length}, ${new Set(matRows.map((r) => r.item_code)).size} mặt hàng)` : `🚚 Theo nhà cung cấp (${suppliers.length})`}</h2>
           {loading ? <p className="p-4 text-gray-600">Đang tải…</p> : suppliers.length === 0 ? (
             <p className="bg-white rounded border p-6 text-gray-600">Chưa có dữ liệu nhà cung cấp. Vào mục <b>Đồng bộ & ghép món</b>, bấm "Đồng bộ doanh số từ CUKCUK" (tiện ích bản 1.2.0 trở lên sẽ lấy luôn nhà cung cấp và lịch sử mua).</p>
           ) : tab === 'suppliers' ? (

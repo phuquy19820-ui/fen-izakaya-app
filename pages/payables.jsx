@@ -18,6 +18,7 @@ export default function Payables() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [tab, setTab] = useState('debt');
+  useEffect(() => { const t = router.query.tab; if (t && ['debt','pay'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   const [debtFilters, setDebtFilters] = useState({});
   const [debtSort, setDebtSort] = useState({ key: 'balance', dir: 'desc' });
   const [payFilters, setPayFilters] = useState({});
@@ -182,9 +183,8 @@ export default function Payables() {
           </div>
 
           <div className="bg-white rounded border px-3 py-2 flex flex-wrap items-center gap-2">
-            <button onClick={() => setTab('debt')} className={`px-3 py-1.5 rounded font-bold border ${tab === 'debt' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>📋 Công nợ theo NCC</button>
+            <h2 className="font-bold text-base text-gray-800">{tab === 'pay' ? `💵 Chứng từ chi (${payments.length})` : '📋 Công nợ theo NCC'}</h2>
             <button onClick={() => { setOpenModal(true); setOpenMsg(''); }} className="px-3 py-1.5 rounded font-bold border bg-white text-gray-700 ml-auto">✏️ Nợ đầu kỳ (tự đồng bộ / sửa)</button>
-            <button onClick={() => setTab('pay')} className={`px-3 py-1.5 rounded font-bold border ${tab === 'pay' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>💵 Chứng từ chi ({payments.length})</button>
             {unassigned.length > 0 && <span className="text-orange-600 font-bold">⚠ {unassigned.length} chứng từ chi chưa gán NCC ({money(unassigned.reduce((s, p) => s + p.amount, 0))} ₫)</span>}
           </div>
 

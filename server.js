@@ -22,6 +22,7 @@ const auth = require('./services/authService');
 const crmService = require('./services/crmService');
 const crmRoutes = require('./services/crmRoutes');
 const kitchenOrders = require('./services/kitchenOrders');
+const deptOrders = require('./services/deptOrders');
 const { itemGroupOf, materialGroupOf, warmGroupContext, cukcukGroupMap } = require('./services/itemGroup');
 const materialReports = require('./services/materialReports');
 const { buildCashflow } = require('./services/cashflowService');
@@ -54,6 +55,7 @@ app.use(auth.middleware(pool));
 auth.registerRoutes(app, pool);
 crmRoutes.register(app, pool);
 kitchenOrders.register(app, pool);
+deptOrders.register(app, pool);
 
 // Initialize database schema
 async function initializeDatabase() {
@@ -3002,7 +3004,10 @@ app.get('/api/purchase-plans/:branchId', async (req, res) => {
 
       // Đơn giá mặc định = giá mua của đơn hàng gần nhất; giá sửa tay chỉ thắng nếu sửa cùng ngày hoặc sau lần mua đó
       const lastPrices = await latestPurchasePrices(pool, branchId);
-      const details = detailsRes.rows.map((d) => {
+      const deptMap = await deptOrders.deptQtyByMaterial(pool, branchId, String(plan.start_date instanceof Date ? new Date(plan.start_date.getTime() + 7 * 3600e3).toISOString() : plan.start_date).slice(0, 10), String(plan.end_date instanceof Date ? new Date(plan.end_date.getTime() + 7 * 3600e3).toISOString() : plan.end_date).slice(0, 10)).catch(() => new Map());
+      const details = detailsRes.rows.map((d0) => {
+        const dq = deptMap.get(d0.material_id);
+        const d = { ...d0, dept_qty: dq ? dq.total : 0, dept_qty_kitchen: dq ? dq.kitchen : 0, dept_qty_ops: dq ? dq.ops : 0 };
         const lp = lastPrices.get(d.material_id);
         if (!lp) return { ...d, cukcuk_group: cukGroup(d.material_id), price_origin: 'BOM' };
         const editedDay = lp.editedAt ? new Date(new Date(lp.editedAt).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10) : '';

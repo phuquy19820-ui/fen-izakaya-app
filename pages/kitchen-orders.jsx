@@ -179,7 +179,7 @@ export default function KitchenOrders() {
           <h1 className="text-base font-bold">THEO DÕI ĐẶT HÀNG CỦA BẾP: ĐẶT HÀNG – DÙNG THEO BÁN – THỰC MUA</h1>
           <p className="text-blue-200">Chi nhánh: {branchInfo?.branch_name || 'Đang tải…'} · tải file "Đơn đặt mua nguyên vật liệu" của Bếp mỗi ngày, so sánh với doanh số bán (theo định lượng món) và thực mua</p>
         </header>
-        <BranchNav branch={branch} active="kitchen" branchName={branchInfo?.branch_name} />
+        <BranchNav branch={branch} active="orders" branchName={branchInfo?.branch_name} />
 
         <div className="p-4 space-y-3" style={{ maxWidth: 1600, margin: '0 auto' }}>
           {/* Tải file */}

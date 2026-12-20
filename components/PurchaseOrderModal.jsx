@@ -159,22 +159,18 @@ export default function PurchaseOrderModal({ open, onClose, branch, lines, cycle
       return `<tr class="g"><td colspan="${showPrice ? 7 : 5}">${esc(g.toUpperCase())}</td></tr>${rows}`;
     }).join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Đơn mua hàng ${esc(orderNo)}</title>
-<style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px}h1{text-align:center;font-size:18px;margin:0 0 4px}
-.sub{text-align:center;margin-bottom:12px}.no{text-align:center;font-weight:bold;font-size:14px}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #999;padding:3px 6px}
-th{background:#0073C5;color:#fff}.c{text-align:center}.r{text-align:right}.g td{background:#e8f1fa;font-weight:bold}
+<style>body{font-family:'Times New Roman',serif;font-size:13px;margin:24px}h1{text-align:center;font-size:20px;margin:0 0 6px}
+.sub{text-align:center;margin-bottom:8px}.no{text-align:center;font-weight:bold;font-size:14px}.hd{display:flex;justify-content:space-between;margin:10px 0 2px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #000;padding:2px 6px}
+th{background:#eee}.c{text-align:center}.r{text-align:right}.g td{text-align:center;font-weight:bold}
 .sig{display:flex;justify-content:space-between;margin-top:40px;text-align:center;font-weight:bold}@media print{body{margin:8mm}}</style></head><body>
 <h1>ĐƠN ĐẶT MUA NGUYÊN VẬT LIỆU</h1><div class="no">Số: ${esc(orderNo)}</div><div class="sub">${esc(cycleLabel || '')}</div>
-<div><b>Công ty mua:</b> ${esc(buyer.trim())}</div>
-${branch ? `<div><b>Chi nhánh:</b> ${esc(branch.branch_name)}</div>` : ''}
-${supplierName ? `<div><b>Nhà cung cấp:</b> ${esc(supplierName)}</div>` : ''}
-${supplier && supplier.phone ? `<div><b>Điện thoại NCC:</b> ${esc(supplier.phone)}</div>` : ''}
-${supplier && supplier.address ? `<div><b>Địa chỉ NCC:</b> ${esc(supplier.address)}</div>` : ''}
-<div><b>Ngày lập:</b> ${new Date().toLocaleDateString('vi-VN')}</div>
-${delivery ? `<div><b>Ngày giao hàng yêu cầu:</b> ${esc(delivery.split('-').reverse().join('/'))}</div>` : ''}
-${note ? `<div><b>Ghi chú:</b> ${esc(note)}</div>` : ''}
-<table><thead><tr><th>STT</th><th>Mã NVL</th><th>Tên nguyên vật liệu</th><th>ĐVT</th><th>Số lượng</th>${showPrice ? '<th>Đơn giá (đ)</th><th>Thành tiền (đ)</th>' : ''}</tr></thead><tbody>${body}</tbody>
+<div class="hd"><span>Ngày đặt hàng: <b>${new Date().toLocaleDateString('vi-VN')}</b>${delivery ? ` · Ngày giao yêu cầu: <b>${esc(delivery.split('-').reverse().join('/'))}</b>` : ''}</span><span>Chi nhánh: <b>${esc(branch ? branch.branch_name : '')}</b></span></div>
+<div>Công ty mua: <b>${esc(buyer.trim())}</b></div>
+${supplierName ? `<div>Nhà cung cấp: <b>${esc(supplierName)}</b>${supplier && supplier.phone ? ` · ĐT: ${esc(supplier.phone)}` : ''}${supplier && supplier.address ? ` · ${esc(supplier.address)}` : ''}</div>` : ''}
+${note ? `<div>Ghi chú: ${esc(note)}</div>` : ''}
+<table style="margin-top:6px"><thead><tr><th>STT</th><th>Mã NVL</th><th>Tên nguyên vật liệu</th><th>ĐVT</th><th>Số lượng</th>${showPrice ? '<th>Đơn giá (đ)</th><th>Thành tiền (đ)</th>' : ''}</tr></thead><tbody>${body}</tbody>
 ${showPrice ? `<tfoot><tr><td colspan="6" class="r"><b>TỔNG CỘNG:</b></td><td class="r"><b>${money(total)}</b></td></tr></tfoot>` : ''}</table>
-<div class="sig"><div>Người lập</div><div>Người duyệt</div><div>Nhà cung cấp xác nhận</div></div>
+<div class="sig"><div>Nhân viên đặt hàng</div><div>Trưởng bộ phận</div><div>Nhà cung cấp xác nhận</div></div>
 <script>window.onload=function(){window.print()}<\/script></body></html>`;
     const w = window.open('', '_blank');
     if (!w) { setError('Trình duyệt chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.'); return; }

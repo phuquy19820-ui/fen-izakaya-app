@@ -17,6 +17,7 @@ export default function SalesReport() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('dish');
+  useEffect(() => { const t = router.query.tab; if (t && ['dish','day'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [dishFilters, setDishFilters] = useState({});
@@ -123,10 +124,7 @@ export default function SalesReport() {
             <span className="text-gray-600">Doanh thu = tiền hàng của các món (chưa gồm thuế GTGT và phí dịch vụ)</span>
           </DateRangeBar>
           <div className="bg-white rounded border px-3 py-2 flex flex-wrap items-end gap-3">
-            <div className="flex gap-1">
-              <button onClick={() => setTab('dish')} className={`px-3 py-1.5 rounded font-bold border ${tab === 'dish' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>🍽️ Theo món</button>
-              <button onClick={() => setTab('day')} className={`px-3 py-1.5 rounded font-bold border ${tab === 'day' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700'}`}>📅 Theo ngày</button>
-            </div>
+            <h2 className="font-bold text-base text-gray-800">{tab === 'day' ? '📅 Doanh thu theo ngày' : '🍽️ Doanh thu theo món'}</h2>
             {hasDishFilter && tab === 'dish' && <button onClick={() => setDishFilters({})} className="px-2 py-1 rounded border bg-white text-red-600 font-bold">✕ Xóa bộ lọc</button>}
             <button onClick={exportCsv} className="ml-auto bg-gray-700 hover:bg-gray-800 text-white px-3 py-1.5 rounded font-bold">⬇ Xuất CSV</button>
           </div>
