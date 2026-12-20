@@ -4,7 +4,7 @@
 //   - Theo dõi giao hàng Bếp (bảng kitchen_orders: đặt - dự kiến dùng - thực mua),
 //   - cột "Bếp/VH đặt" trong Kế hoạch mua.
 
-const { cukcukGroupMap, warmGroupContext, materialGroupOf, NO_GROUP } = require('./itemGroup');
+const { cukcukGroupMap, warmGroupContext, materialGroupOf, itemGroupOf, NO_GROUP } = require('./itemGroup');
 
 const DEPTS = { kitchen: { title: 'Đơn đặt hàng Bếp', short: 'BEP', idx: 0, groups: ['food'] }, ops: { title: 'Đơn đặt hàng Vận hành', short: 'VH', idx: 1, groups: ['drink', 'ccdc'] } };
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
@@ -30,8 +30,9 @@ async function init(pool) {
 // Tổng số lượng Bếp / Vận hành đã đặt theo NVL trong một khoảng ngày — dùng cho Kế hoạch mua
 async function deptQtyByMaterial(pool, branchId, from, to) {
   if (!isDate(from) || !isDate(to)) return new Map();
-  const r = await pool.query(`SELECT l.material_id, o.dept, SUM(l.order_qty) AS qty FROM dept_order_qty l JOIN dept_orders o ON o.id = l.order_id
-    WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND COALESCE(l.order_qty, 0) > 0 GROUP BY l.material_id, o.dept`, [branchId, from, to]);
+  const r = await pool.query(`SELECT COALESCE(sm.material_id, l.material_id) AS material_id, o.dept, SUM(l.order_qty) AS qty FROM dept_order_qty l JOIN dept_orders o ON o.id = l.order_id
+    LEFT JOIN (SELECT DISTINCT ON (cukcuk_code) cukcuk_code, material_id FROM stock_code_map WHERE branch_id = $1 AND material_id IS NOT NULL ORDER BY cukcuk_code) sm ON sm.cukcuk_code = l.material_id
+    WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND COALESCE(l.order_qty, 0) > 0 GROUP BY COALESCE(sm.material_id, l.material_id), o.dept`, [branchId, from, to]);
   const m = new Map();
   r.rows.forEach((x) => { const a = m.get(x.material_id) || { total: 0, kitchen: 0, ops: 0 }; const q = Number(x.qty) || 0; a.total += q; a[x.dept] = (a[x.dept] || 0) + q; m.set(x.material_id, a); });
   return m;
@@ -42,13 +43,25 @@ function register(app, pool) {
   const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { console.error('Dept orders error:', e); res.status(500).json({ success: false, message: e.message }); } };
   const okDept = (req, res) => { if (!DEPTS[req.params.dept]) { res.status(400).json({ success: false, message: 'Bộ phận không hợp lệ' }); return false; } return true; };
 
-  // Danh sách NVL của phiếu: tất cả NVL/hàng hóa của chi nhánh, chia theo nhóm hàng CUKCUK; Bếp = Đồ ăn, Vận hành = Đồ uống + CCDC
+  // Danh sách hàng của phiếu: toàn bộ mặt hàng trong Tồn kho CUKCUK (mã = mã CUKCUK, khớp Sổ mua hàng) + NVL trong app chưa có trong tồn kho,
+  // chia theo nhóm hàng CUKCUK; Bếp = Đồ ăn, Vận hành = Đồ uống + CCDC
   const catalog = async (branchId, dept) => {
     await warmGroupContext(pool, branchId);
     const groupOf = await cukcukGroupMap(pool, branchId);
+    const out = []; const have = new Set();
+    const stock = (await pool.query(`SELECT s.item_code, s.item_name, s.category_name, s.unit_name, c.large_unit, c.small_unit, c.ratio
+      FROM (SELECT DISTINCT ON (item_code) item_code, item_name, category_name, unit_name FROM cukcuk_stock_daily WHERE branch_id = $1 ORDER BY item_code, stock_date DESC) s
+      LEFT JOIN unit_conversions c ON c.branch_id = $1 AND c.item_code = s.item_code`, [branchId])).rows;
+    stock.forEach((r) => {
+      have.add(r.item_code);
+      if (!DEPTS[dept].groups.includes(itemGroupOf(r.item_code, r.item_name, r.category_name))) return;
+      const k = Number(r.ratio) || 0;
+      out.push({ materialId: r.item_code, name: r.item_name, unit: r.large_unit || r.unit_name || '', spec: k > 1 && r.small_unit && r.large_unit ? `${k.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${r.small_unit}/${r.large_unit}` : '', group: String(r.category_name || '').trim() || NO_GROUP });
+    });
+    const mapped = new Set((await pool.query('SELECT material_id FROM stock_code_map WHERE branch_id = $1 AND material_id IS NOT NULL', [branchId])).rows.map((r) => r.material_id));
     const rows = (await pool.query('SELECT material_id, material_name, unit_purchase, unit_recipe, conversion_rate, sub_group FROM raw_materials WHERE branch_id = $1', [branchId])).rows;
-    const out = [];
     rows.forEach((r) => {
+      if (have.has(r.material_id) || mapped.has(r.material_id)) return;
       if (!DEPTS[dept].groups.includes(materialGroupOf(r.material_id, r.material_name, r.sub_group, branchId))) return;
       out.push({ materialId: r.material_id, name: r.material_name, unit: r.unit_purchase || '', spec: fmtSpec(r), group: groupOf(r.material_id) });
     });

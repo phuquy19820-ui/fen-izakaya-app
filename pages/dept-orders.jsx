@@ -60,7 +60,7 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
       </div>
       {msg && <p className="no-print text-sm font-semibold">{msg}</p>}
       {dirty && <p className="no-print text-xs text-orange-600 font-bold">Có thay đổi chưa lưu — bấm "Lưu phiếu đặt hàng". Chỉ các mã có số lượng đặt mới được lưu và cộng vào báo cáo.</p>}
-      {order.groups.length === 0 && <p className="no-print bg-yellow-50 border border-yellow-300 rounded p-3 text-sm">Chưa có NVL / hàng hóa nào thuộc phiếu này trong chi nhánh. Hãy đồng bộ CUKCUK (tồn kho) để có danh mục.</p>}
+      {order.groups.length === 0 && <p className="no-print bg-yellow-50 border border-yellow-300 rounded p-3 text-sm">Chưa có NVL / hàng hóa nào thuộc phiếu này trong chi nhánh. Hãy đồng bộ CUKCUK (có báo cáo tồn kho) để có danh mục.</p>}
 
       <div className="order-sheet bg-white border rounded p-6 mx-auto" style={{ maxWidth: 860 }}>
         <h1 className="text-center font-bold text-xl mb-4" style={{ fontFamily: 'Times New Roman, serif' }}>{DEPT_TITLE[dept]}</h1>

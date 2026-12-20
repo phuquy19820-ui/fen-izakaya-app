@@ -1,5 +1,5 @@
 // Số phiên bản hiển thị trên app (sửa tại đây khi phát hành bản mới)
-export const APP_VERSION = '2.17.1';
+export const APP_VERSION = '2.17.2';
 export const APP_BUILD_DATE = '20/10/2026';
 
 // Phiên bản tiện ích Chrome mới nhất (khớp extension/manifest.json). Tăng khi phát hành bản tiện ích mới để app báo cập nhật.
