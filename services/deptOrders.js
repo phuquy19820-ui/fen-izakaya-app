@@ -78,7 +78,7 @@ function register(app, pool) {
       if (!DEPTS[dept].groups.includes(materialGroupOf(r.material_id, r.material_name, r.sub_group, branchId))) return;
       out.push({ materialId: r.material_id, name: r.material_name, unit: r.unit_purchase || '', spec: fmtSpec(r), group: groupOf(r.material_id) });
     });
-    return out;
+    return out.filter((x) => !/ban thanh pham|\bbtp\b/.test(nz(x.group))); // bán thành phẩm tự sản xuất, không đặt mua
   };
 
   const loadOrder = async (branchId, dept, date) => {
