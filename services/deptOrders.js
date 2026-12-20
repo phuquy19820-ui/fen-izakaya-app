@@ -10,6 +10,16 @@ const DEPTS = { kitchen: { title: 'Đơn đặt hàng Bếp', short: 'BEP', idx:
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const n0 = (v) => { const x = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(x) ? x : 0; };
 const s = (v, max) => String(v == null ? '' : v).trim().substring(0, max);
+const CYCLES = { day: 'Hàng ngày', week: 'Hàng tuần', month: 'Hàng tháng' };
+const nz = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+// Chu kỳ đặt hàng mặc định theo nhóm / tên hàng (thu mua có thể đổi từng mã hoặc cả nhóm): tươi = ngày, đông lạnh = tuần, hàng khô / gia vị / CCDC = tháng
+function defaultCycle(group, name, dept) {
+  const t = nz(group) + ' ' + nz(name);
+  if (/dong lanh|frozen/.test(t)) return 'week';
+  if (/\btuoi\b|rau|cu qua|trai cay|hai san|thit|\bca\b|tom|muc|trung|sua tuoi|banh mi/.test(t)) return 'day';
+  if (/\bkho\b|gia vi|do hop|dau an|\bbot\b|\bgao\b|bao bi|ccdc|vat tu|dung cu|tieu hao|nuoc ngot|\bbia\b|ruou|sake|whisky|vang/.test(t)) return 'month';
+  return dept === 'kitchen' ? 'day' : 'week';
+}
 const vn = (d) => String(d).split('-').reverse().join('/');
 const fmtSpec = (r) => { const k = Number(r.conversion_rate) || 0; return k > 1 && r.unit_recipe && r.unit_purchase && r.unit_recipe !== r.unit_purchase ? `${k.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${r.unit_recipe}/${r.unit_purchase}` : ''; };
 
@@ -20,6 +30,9 @@ async function init(pool) {
     id SERIAL PRIMARY KEY, branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, order_date DATE NOT NULL, status VARCHAR(12) NOT NULL DEFAULT 'saved',
     note VARCHAR(500) DEFAULT '', created_by VARCHAR(80), staff_name VARCHAR(120), submitted_at TIMESTAMP, approved_by VARCHAR(120), approved_at TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (branch_id, dept, order_date)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS dept_item_cycle (
+    branch_id VARCHAR(50) NOT NULL, item_code VARCHAR(100) NOT NULL, cycle VARCHAR(10) NOT NULL, PRIMARY KEY (branch_id, item_code)
   )`);
   await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_qty (
     order_id INT NOT NULL REFERENCES dept_orders(id) ON DELETE CASCADE, material_id VARCHAR(50) NOT NULL, group_name VARCHAR(120),
@@ -73,12 +86,13 @@ function register(app, pool) {
     const o = (await pool.query('SELECT * FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0] || null;
     const lines = o ? (await pool.query('SELECT * FROM dept_order_qty WHERE order_id = $1', [o.id])).rows : [];
     const byId = new Map(lines.map((l) => [l.material_id, l]));
+    const cyc = new Map((await pool.query('SELECT item_code, cycle FROM dept_item_cycle WHERE branch_id = $1', [branchId])).rows.map((r) => [r.item_code, r.cycle]));
     const seen = new Set();
     const groups = new Map();
     const push = (it, l) => {
       const g = it.group || NO_GROUP;
       if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, stockQty: l && l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: l && l.order_qty !== null ? Number(l.order_qty) : '' });
+      groups.get(g).push({ materialId: it.materialId, code: String(it.materialId).replace(/^CK:/, ''), cycle: cyc.get(it.materialId) || defaultCycle(g, it.name, dept), cycleSet: cyc.has(it.materialId), name: it.name, spec: it.spec, unit: it.unit, stockQty: l && l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: l && l.order_qty !== null ? Number(l.order_qty) : '' });
     };
     items.forEach((it) => { seen.add(it.materialId); push(it, byId.get(it.materialId)); });
     // mã đã đặt nhưng không còn trong danh mục thì vẫn giữ trên phiếu
@@ -100,6 +114,15 @@ function register(app, pool) {
       GROUP BY l.material_id, l.name, l.unit, l.group_name, o.dept ORDER BY l.group_name, l.name`, [branchId, from, to])).rows;
     res.json({ success: true, data: { from, to, orders: orders.map((o) => ({ id: o.id, dept: o.dept, date: o.d, status: o.status, staff: o.staff_name || o.created_by || '', items: Number(o.items) })),
       items: lines.map((l) => ({ materialId: l.material_id || '', name: l.name, unit: l.unit || '', group: l.group_name || '', dept: l.dept, qty: Number(l.qty) })) } });
+  }));
+
+  // Chu kỳ đặt hàng (ngày / tuần / tháng) theo từng mã hàng — dùng chung cho phiếu Bếp và Vận hành
+  app.put('/api/dept-orders/cycles/:branchId', wrap(async (req, res) => {
+    const items = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 3000).filter((x) => x && x.materialId && CYCLES[x.cycle]);
+    if (items.length === 0) return res.status(400).json({ success: false, message: 'Không có mã hàng hợp lệ' });
+    await pool.query(`INSERT INTO dept_item_cycle (branch_id, item_code, cycle) SELECT $1, * FROM unnest($2::text[], $3::text[])
+      ON CONFLICT (branch_id, item_code) DO UPDATE SET cycle = EXCLUDED.cycle`, [req.params.branchId, items.map((x) => s(x.materialId, 100)), items.map((x) => x.cycle)]);
+    res.json({ success: true, message: `Đã đặt chu kỳ cho ${items.length} mặt hàng` });
   }));
 
   app.get('/api/dept-orders/:branchId/:dept/:date', wrap(async (req, res) => {

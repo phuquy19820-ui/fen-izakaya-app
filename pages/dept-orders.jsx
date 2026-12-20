@@ -5,6 +5,8 @@ import BranchNav from '../components/BranchNav';
 
 const DEPT_TITLE = { kitchen: 'ĐƠN ĐẶT HÀNG BẾP', ops: 'ĐƠN ĐẶT HÀNG VẬN HÀNH' };
 const STATUS = { new: ['Chưa lập phiếu', '#6b7280'], saved: ['Đã lưu', '#16a34a'] };
+const CYCLE_LABEL = { day: 'Hàng ngày', week: 'Hàng tuần', month: 'Hàng tháng' };
+const CYCLE_COLOR = { day: '#16a34a', week: '#2563eb', month: '#b45309' };
 const todayVn = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 const vn = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
@@ -21,6 +23,7 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
   const [dirty, setDirty] = useState(false);
   const [q, setQ] = useState('');
   const [onlyOrdered, setOnlyOrdered] = useState(false);
+  const [cycleF, setCycleF] = useState('');
   const load = useCallback(() => {
     setOrder(null); setDirty(false); setMsg('');
     call(`/api/dept-orders/${branch}/${dept}/${date}`).then((j) => (j.success ? setOrder(j.data) : setMsg(j.message))).catch((e) => setMsg(e.message));
@@ -28,6 +31,14 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
   useEffect(() => { if (branch) load(); }, [load, branch]);
 
   const setVal = (gi, ii, key, v) => { setDirty(true); setOrder((o) => ({ ...o, groups: o.groups.map((g, a) => (a !== gi ? g : { ...g, items: g.items.map((it, b) => (b !== ii ? it : { ...it, [key]: v })) })) })); };
+  // Đổi chu kỳ đặt hàng của một mã (gi, ii) hoặc cả nhóm (ii = -1): lưu ngay, không cần bấm Lưu phiếu
+  const setCycle = async (gi, ii, cycle) => {
+    const g = order.groups[gi];
+    const targets = ii >= 0 ? [g.items[ii]] : g.items.filter(show);
+    setOrder((o) => ({ ...o, groups: o.groups.map((x, a) => (a !== gi ? x : { ...x, items: x.items.map((it, b) => ((ii >= 0 ? b === ii : targets.includes(it)) ? { ...it, cycle, cycleSet: true } : it)) })) }));
+    const j = await call(`/api/dept-orders/cycles/${branch}`, jsonOpts('PUT', { items: targets.map((it) => ({ materialId: it.materialId, cycle })) }));
+    setMsg(j.success ? `✅ ${j.message} → ${CYCLE_LABEL[cycle]}` : '❌ ' + j.message);
+  };
   const save = async () => {
     setBusy(true); setMsg('');
     const lines = order.groups.flatMap((g) => g.items.filter((it) => Number(it.orderQty) > 0).map((it) => ({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, group: g.name, stockQty: it.stockQty, orderQty: it.orderQty })));
@@ -40,7 +51,7 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
   const total = order.groups.reduce((a, g) => a + g.items.filter((it) => Number(it.orderQty) > 0).length, 0);
   const withSpec = dept === 'kitchen';
   const needle = q.trim().toLowerCase();
-  const show = (it) => (!needle || it.name.toLowerCase().includes(needle)) && (!onlyOrdered || Number(it.orderQty) > 0);
+  const show = (it) => (!needle || it.name.toLowerCase().includes(needle)) && (!onlyOrdered || Number(it.orderQty) > 0) && (!cycleF || it.cycle === cycleF);
 
   return (
     <div className="space-y-2">
@@ -52,6 +63,9 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
         <span className="px-2 py-1 rounded font-bold text-white text-xs" style={{ background: st[1] }}>{st[0]}</span>
         <span className="text-xs text-gray-600"><b>{total}</b> mặt hàng đã đặt</span>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Tìm tên hàng…" className="border rounded px-2 py-1 w-56" />
+        <select value={cycleF} onChange={(e) => setCycleF(e.target.value)} className="border rounded px-2 py-1 text-xs" title="Lọc theo chu kỳ đặt hàng">
+          <option value="">Chu kỳ: Tất cả</option><option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option>
+        </select>
         <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={onlyOrdered} onChange={(e) => setOnlyOrdered(e.target.checked)} /> Chỉ hiện mã đã đặt</label>
         <div className="ml-auto flex flex-wrap gap-2">
           <button disabled={busy} onClick={save} className="px-4 py-1.5 rounded font-bold bg-green-600 text-white disabled:opacity-50">{busy ? '⏳ Đang lưu…' : '💾 Lưu phiếu đặt hàng'}</button>
@@ -72,9 +86,11 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
           <thead>
             <tr className="bg-gray-100">
               <th className="border border-black px-1 py-0.5 w-10">STT</th>
+              <th className="border border-black px-1 py-0.5" style={{ width: 92 }}>MÃ HÀNG</th>
               <th className="border border-black px-1 py-0.5">TÊN HÀNG</th>
               {withSpec && <th className="border border-black px-1 py-0.5" style={{ width: 130 }}>QUY CÁCH</th>}
               <th className="border border-black px-1 py-0.5" style={{ width: withSpec ? 64 : 170 }}>ĐVT</th>
+              <th className="border border-black px-1 py-0.5" style={{ width: 96 }}>CHU KỲ ĐẶT</th>
               <th className="border border-black px-1 py-0.5" style={{ width: 92 }}>Số lượng TỒN</th>
               <th className="border border-black px-1 py-0.5" style={{ width: 92 }}>Số lượng ĐẶT</th>
             </tr>
@@ -86,13 +102,22 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
               const gOrdered = g.items.some((it) => Number(it.orderQty) > 0);
               return (
                 <React.Fragment key={gi}>
-                  <tr className={gOrdered ? '' : 'print-hide'}><td colSpan={withSpec ? 6 : 5} className="border border-black text-center font-bold py-0.5 bg-gray-50">{g.name.toUpperCase()}</td></tr>
+                  <tr className={gOrdered ? '' : 'print-hide'}><td colSpan={withSpec ? 8 : 7} className="border border-black text-center font-bold py-0.5 bg-gray-50">{g.name.toUpperCase()}
+                    <select value="" onChange={(e) => e.target.value && setCycle(gi, -1, e.target.value)} className="no-print ml-3 border rounded text-xs font-normal px-1" title="Đặt cùng một chu kỳ cho tất cả mã đang hiển thị trong nhóm">
+                      <option value="">Đặt chu kỳ cả nhóm…</option><option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option>
+                    </select></td></tr>
                   {rows.map(({ it, ii }, n) => (
                     <tr key={it.materialId} className={Number(it.orderQty) > 0 ? '' : 'print-hide'}>
                       <td className="border border-black text-center">{n + 1}</td>
+                      <td className="border border-black px-1 text-xs">{it.code}</td>
                       <td className="border border-black px-1">{it.name}</td>
                       {withSpec && <td className="border border-black px-1">{it.spec}</td>}
                       <td className="border border-black text-center">{withSpec ? it.unit : `${it.unit}${it.spec ? ` (${it.spec})` : ''}`}</td>
+                      <td className="border border-black p-0 text-center">
+                        <select value={it.cycle} onChange={(e) => setCycle(gi, ii, e.target.value)} className="w-full text-xs font-bold bg-transparent text-center outline-none cycle-sel" style={{ color: CYCLE_COLOR[it.cycle] }} title={it.cycleSet ? 'Chu kỳ do thu mua thiết lập' : 'Chu kỳ gợi ý theo nhóm hàng — chọn lại để cố định'}>
+                          <option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option>
+                        </select>
+                      </td>
                       {['stockQty', 'orderQty'].map((k) => (
                         <td key={k} className="border border-black p-0">
                           <input type="number" step="any" min="0" inputMode="decimal" value={it[k]} onChange={(e) => setVal(gi, ii, k, e.target.value)} onFocus={(e) => e.target.select()}
@@ -185,7 +210,7 @@ export default function DeptOrders() {
       <Head>
         <title>Đặt hàng Bếp / Vận hành</title>
         <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
-        <style>{`@media print { .no-print, nav, header, .print-hide { display: none !important; } body { background: #fff !important; } .order-sheet { border: none !important; max-width: none !important; } input { border: none !important; background: transparent !important; } }`}</style>
+        <style>{`@media print { .no-print, nav, header, .print-hide { display: none !important; } body { background: #fff !important; } .order-sheet { border: none !important; max-width: none !important; } input { border: none !important; background: transparent !important; } select.cycle-sel { appearance: none; -webkit-appearance: none; border: none !important; } }`}</style>
       </Head>
       <div className="min-h-screen bg-gray-100 text-sm">
         <header className="px-6 py-3 text-center text-white" style={{ backgroundColor: '#1e3a8a' }}>
