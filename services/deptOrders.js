@@ -1,37 +1,37 @@
-// Phiếu đặt hàng hằng ngày của Bếp và Vận hành: mẫu phiếu (nhóm - tên hàng - quy cách - ĐVT) do Quản lý thiết lập,
-// nhân viên nhập Số lượng TỒN và Số lượng ĐẶT mỗi ngày, Trưởng bộ phận duyệt; số lượng đặt tự cộng vào Kế hoạch mua.
+// Phiếu đặt hàng hằng ngày của Bếp và Vận hành. Phiếu liệt kê sẵn TẤT CẢ NVL / hàng hóa của chi nhánh theo nhóm hàng CUKCUK;
+// nhân viên chỉ nhập Số lượng tồn / Số lượng đặt. Khi lưu, chỉ các mã có số lượng đặt được ghi lại và tự đưa vào:
+//   - Sổ theo dõi đơn đặt hàng + Nhập thực tế so với đơn đặt hàng (bảng purchase_orders của Sổ mua hàng),
+//   - Theo dõi giao hàng Bếp (bảng kitchen_orders: đặt - dự kiến dùng - thực mua),
+//   - cột "Bếp/VH đặt" trong Kế hoạch mua.
 
-const { cukcukGroupMap } = require('./itemGroup');
+const { cukcukGroupMap, warmGroupContext, materialGroupOf, NO_GROUP } = require('./itemGroup');
 
-const DEPTS = { kitchen: 'Đơn đặt hàng Bếp', ops: 'Đơn đặt hàng Vận hành' };
+const DEPTS = { kitchen: { title: 'Đơn đặt hàng Bếp', short: 'BEP', idx: 0, groups: ['food'] }, ops: { title: 'Đơn đặt hàng Vận hành', short: 'VH', idx: 1, groups: ['drink', 'ccdc'] } };
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
-const isManager = (u) => !!u && (u.role === 'admin' || u.role === 'manager');
 const n0 = (v) => { const x = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(x) ? x : 0; };
 const s = (v, max) => String(v == null ? '' : v).trim().substring(0, max);
+const vn = (d) => String(d).split('-').reverse().join('/');
+const fmtSpec = (r) => { const k = Number(r.conversion_rate) || 0; return k > 1 && r.unit_recipe && r.unit_purchase && r.unit_recipe !== r.unit_purchase ? `${k.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${r.unit_recipe}/${r.unit_purchase}` : ''; };
 
 async function init(pool) {
-  await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_items (
-    id SERIAL PRIMARY KEY, branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, group_name VARCHAR(120) NOT NULL DEFAULT '',
-    group_sort INT DEFAULT 0, sort INT DEFAULT 0, material_id VARCHAR(50), name VARCHAR(255) NOT NULL, spec VARCHAR(160) DEFAULT '', unit VARCHAR(40) DEFAULT ''
-  )`);
-  await pool.query('CREATE INDEX IF NOT EXISTS idx_dept_items ON dept_order_items (branch_id, dept)');
+  await pool.query('DROP TABLE IF EXISTS dept_order_lines'); // bản cũ (theo mẫu phiếu thiết lập tay) — thay bằng bản theo mã NVL
+  await pool.query('DROP TABLE IF EXISTS dept_order_items');
   await pool.query(`CREATE TABLE IF NOT EXISTS dept_orders (
-    id SERIAL PRIMARY KEY, branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, order_date DATE NOT NULL, status VARCHAR(12) NOT NULL DEFAULT 'draft',
+    id SERIAL PRIMARY KEY, branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, order_date DATE NOT NULL, status VARCHAR(12) NOT NULL DEFAULT 'saved',
     note VARCHAR(500) DEFAULT '', created_by VARCHAR(80), staff_name VARCHAR(120), submitted_at TIMESTAMP, approved_by VARCHAR(120), approved_at TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (branch_id, dept, order_date)
   )`);
-  await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_lines (
-    order_id INT NOT NULL REFERENCES dept_orders(id) ON DELETE CASCADE, item_id INT NOT NULL, material_id VARCHAR(50), group_name VARCHAR(120),
-    name VARCHAR(255), spec VARCHAR(160), unit VARCHAR(40), stock_qty NUMERIC(18,4), order_qty NUMERIC(18,4), PRIMARY KEY (order_id, item_id)
+  await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_qty (
+    order_id INT NOT NULL REFERENCES dept_orders(id) ON DELETE CASCADE, material_id VARCHAR(50) NOT NULL, group_name VARCHAR(120),
+    name VARCHAR(255), spec VARCHAR(160), unit VARCHAR(40), stock_qty NUMERIC(18,4), order_qty NUMERIC(18,4), PRIMARY KEY (order_id, material_id)
   )`);
 }
 
-// Tổng số lượng Bếp / Vận hành đã đặt (đơn đã gửi hoặc đã duyệt) theo NVL trong một khoảng ngày — dùng cho Kế hoạch mua
+// Tổng số lượng Bếp / Vận hành đã đặt theo NVL trong một khoảng ngày — dùng cho Kế hoạch mua
 async function deptQtyByMaterial(pool, branchId, from, to) {
   if (!isDate(from) || !isDate(to)) return new Map();
-  const r = await pool.query(`SELECT l.material_id, o.dept, SUM(l.order_qty) AS qty FROM dept_order_lines l JOIN dept_orders o ON o.id = l.order_id
-    WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND o.status IN ('submitted', 'approved') AND l.material_id IS NOT NULL AND COALESCE(l.order_qty, 0) > 0
-    GROUP BY l.material_id, o.dept`, [branchId, from, to]);
+  const r = await pool.query(`SELECT l.material_id, o.dept, SUM(l.order_qty) AS qty FROM dept_order_qty l JOIN dept_orders o ON o.id = l.order_id
+    WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND COALESCE(l.order_qty, 0) > 0 GROUP BY l.material_id, o.dept`, [branchId, from, to]);
   const m = new Map();
   r.rows.forEach((x) => { const a = m.get(x.material_id) || { total: 0, kitchen: 0, ops: 0 }; const q = Number(x.qty) || 0; a.total += q; a[x.dept] = (a[x.dept] || 0) + q; m.set(x.material_id, a); });
   return m;
@@ -42,92 +42,50 @@ function register(app, pool) {
   const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { console.error('Dept orders error:', e); res.status(500).json({ success: false, message: e.message }); } };
   const okDept = (req, res) => { if (!DEPTS[req.params.dept]) { res.status(400).json({ success: false, message: 'Bộ phận không hợp lệ' }); return false; } return true; };
 
-  const loadTemplate = async (branchId, dept) => {
-    const rows = (await pool.query('SELECT * FROM dept_order_items WHERE branch_id = $1 AND dept = $2 ORDER BY group_sort, sort, id', [branchId, dept])).rows;
-    const groups = []; const idx = new Map();
+  // Danh sách NVL của phiếu: tất cả NVL/hàng hóa của chi nhánh, chia theo nhóm hàng CUKCUK; Bếp = Đồ ăn, Vận hành = Đồ uống + CCDC
+  const catalog = async (branchId, dept) => {
+    await warmGroupContext(pool, branchId);
+    const groupOf = await cukcukGroupMap(pool, branchId);
+    const rows = (await pool.query('SELECT material_id, material_name, unit_purchase, unit_recipe, conversion_rate, sub_group FROM raw_materials WHERE branch_id = $1', [branchId])).rows;
+    const out = [];
     rows.forEach((r) => {
-      if (!idx.has(r.group_name)) { idx.set(r.group_name, groups.length); groups.push({ name: r.group_name, items: [] }); }
-      groups[idx.get(r.group_name)].items.push({ id: r.id, materialId: r.material_id || '', name: r.name, spec: r.spec || '', unit: r.unit || '' });
+      if (!DEPTS[dept].groups.includes(materialGroupOf(r.material_id, r.material_name, r.sub_group, branchId))) return;
+      out.push({ materialId: r.material_id, name: r.material_name, unit: r.unit_purchase || '', spec: fmtSpec(r), group: groupOf(r.material_id) });
     });
-    return groups;
+    return out;
   };
 
-  // Danh mục NVL để quản lý chọn vào mẫu
-  app.get('/api/dept-orders/materials/:branchId', wrap(async (req, res) => {
-    const groupOf = await cukcukGroupMap(pool, req.params.branchId);
-    const rows = (await pool.query('SELECT material_id, material_name, unit_purchase FROM raw_materials WHERE branch_id = $1 ORDER BY material_name', [req.params.branchId])).rows;
-    res.json({ success: true, data: rows.map((r) => ({ materialId: r.material_id, name: r.material_name, unit: r.unit_purchase || '', group: groupOf(r.material_id) })) });
-  }));
-
-  app.get('/api/dept-orders/template/:branchId/:dept', wrap(async (req, res) => {
-    if (!okDept(req, res)) return;
-    res.json({ success: true, data: { dept: req.params.dept, title: DEPTS[req.params.dept], groups: await loadTemplate(req.params.branchId, req.params.dept) } });
-  }));
-
-  // Thiết lập mẫu: chỉ Quản lý / Admin
-  app.put('/api/dept-orders/template/:branchId/:dept', wrap(async (req, res) => {
-    if (!okDept(req, res)) return;
-    if (!isManager(req.user)) return res.status(403).json({ success: false, message: 'Chỉ Quản lý/Admin được thiết lập mẫu phiếu' });
-    const groups = Array.isArray(req.body.groups) ? req.body.groups : [];
-    const { branchId, dept } = req.params;
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const keep = [];
-      let gi = 0; let total = 0;
-      for (const g of groups.slice(0, 40)) {
-        const gname = s(g.name, 120); gi++;
-        let k = 0;
-        for (const it of (Array.isArray(g.items) ? g.items : []).slice(0, 300)) {
-          const name = s(it.name, 255); if (!name) continue;
-          k++; total++;
-          if (it.id) {
-            const u = await client.query('UPDATE dept_order_items SET group_name=$4, group_sort=$5, sort=$6, material_id=$7, name=$8, spec=$9, unit=$10 WHERE id=$1 AND branch_id=$2 AND dept=$3 RETURNING id',
-              [it.id, branchId, dept, gname, gi, k, s(it.materialId, 50) || null, name, s(it.spec, 160), s(it.unit, 40)]);
-            if (u.rows[0]) { keep.push(u.rows[0].id); continue; }
-          }
-          const ins = await client.query('INSERT INTO dept_order_items (branch_id, dept, group_name, group_sort, sort, material_id, name, spec, unit) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
-            [branchId, dept, gname, gi, k, s(it.materialId, 50) || null, name, s(it.spec, 160), s(it.unit, 40)]);
-          keep.push(ins.rows[0].id);
-        }
-      }
-      await client.query('DELETE FROM dept_order_items WHERE branch_id = $1 AND dept = $2 AND NOT (id = ANY($3::int[]))', [branchId, dept, keep]);
-      await client.query('COMMIT');
-      res.json({ success: true, message: `Đã lưu mẫu phiếu (${gi} nhóm, ${total} mặt hàng)`, data: { groups: await loadTemplate(branchId, dept) } });
-    } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
-  }));
-
   const loadOrder = async (branchId, dept, date) => {
-    const groups = await loadTemplate(branchId, dept);
-    const o = (await pool.query("SELECT *, to_char(order_date, 'YYYY-MM-DD') AS d FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3", [branchId, dept, date])).rows[0] || null;
-    const lines = o ? (await pool.query('SELECT * FROM dept_order_lines WHERE order_id = $1', [o.id])).rows : [];
-    const byItem = new Map(lines.map((l) => [l.item_id, l]));
+    const items = await catalog(branchId, dept);
+    const o = (await pool.query('SELECT * FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0] || null;
+    const lines = o ? (await pool.query('SELECT * FROM dept_order_qty WHERE order_id = $1', [o.id])).rows : [];
+    const byId = new Map(lines.map((l) => [l.material_id, l]));
     const seen = new Set();
-    groups.forEach((g) => g.items.forEach((it) => {
-      seen.add(it.id);
-      const l = byItem.get(it.id);
-      it.stockQty = l && l.stock_qty !== null ? Number(l.stock_qty) : ''; it.orderQty = l && l.order_qty !== null ? Number(l.order_qty) : '';
-    }));
-    // mặt hàng đã bỏ khỏi mẫu nhưng đơn đã đặt thì vẫn giữ lại để không mất số liệu
-    lines.filter((l) => !seen.has(l.item_id) && Number(l.order_qty) > 0).forEach((l) => {
-      let g = groups.find((x) => x.name === (l.group_name || ''));
-      if (!g) { g = { name: l.group_name || '', items: [] }; groups.push(g); }
-      g.items.push({ id: l.item_id, materialId: l.material_id || '', name: l.name, spec: l.spec || '', unit: l.unit || '', stockQty: l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: Number(l.order_qty), removed: true });
-    });
-    return { dept, title: DEPTS[dept], date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', approvedBy: o ? o.approved_by : '', approvedAt: o ? o.approved_at : null, submittedAt: o ? o.submitted_at : null, groups };
+    const groups = new Map();
+    const push = (it, l) => {
+      const g = it.group || NO_GROUP;
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, stockQty: l && l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: l && l.order_qty !== null ? Number(l.order_qty) : '' });
+    };
+    items.forEach((it) => { seen.add(it.materialId); push(it, byId.get(it.materialId)); });
+    // mã đã đặt nhưng không còn trong danh mục thì vẫn giữ trên phiếu
+    lines.filter((l) => !seen.has(l.material_id)).forEach((l) => push({ materialId: l.material_id, name: l.name, spec: l.spec || '', unit: l.unit || '', group: l.group_name }, l));
+    const list = Array.from(groups.entries()).sort((a, b) => (a[0] === NO_GROUP) - (b[0] === NO_GROUP) || a[0].localeCompare(b[0], 'vi'))
+      .map(([name, its]) => ({ name, items: its.sort((a, b) => a.name.localeCompare(b.name, 'vi')) }));
+    return { dept, title: DEPTS[dept].title, date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', savedAt: o ? o.updated_at : null, groups: list };
   };
 
   app.get('/api/dept-orders/summary/:branchId', wrap(async (req, res) => {
     const { branchId } = req.params;
     const from = isDate(req.query.from) ? req.query.from : new Date(Date.now() + 7 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10);
     const to = isDate(req.query.to) ? req.query.to : new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-    const orders = (await pool.query(`SELECT o.id, o.dept, to_char(o.order_date, 'YYYY-MM-DD') AS d, o.status, o.staff_name, o.created_by, o.approved_by,
-      (SELECT COUNT(*) FROM dept_order_lines l WHERE l.order_id = o.id AND COALESCE(l.order_qty, 0) > 0) AS items
+    const orders = (await pool.query(`SELECT o.id, o.dept, to_char(o.order_date, 'YYYY-MM-DD') AS d, o.status, o.staff_name, o.created_by,
+      (SELECT COUNT(*) FROM dept_order_qty l WHERE l.order_id = o.id AND COALESCE(l.order_qty, 0) > 0) AS items
       FROM dept_orders o WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 ORDER BY o.order_date DESC, o.dept`, [branchId, from, to])).rows;
-    const lines = (await pool.query(`SELECT l.material_id, l.name, l.unit, l.group_name, o.dept, SUM(l.order_qty) AS qty FROM dept_order_lines l JOIN dept_orders o ON o.id = l.order_id
-      WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND o.status IN ('submitted', 'approved') AND COALESCE(l.order_qty, 0) > 0
+    const lines = (await pool.query(`SELECT l.material_id, l.name, l.unit, l.group_name, o.dept, SUM(l.order_qty) AS qty FROM dept_order_qty l JOIN dept_orders o ON o.id = l.order_id
+      WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND COALESCE(l.order_qty, 0) > 0
       GROUP BY l.material_id, l.name, l.unit, l.group_name, o.dept ORDER BY l.group_name, l.name`, [branchId, from, to])).rows;
-    res.json({ success: true, data: { from, to, orders: orders.map((o) => ({ id: o.id, dept: o.dept, date: o.d, status: o.status, staff: o.staff_name || o.created_by || '', approvedBy: o.approved_by || '', items: Number(o.items) })),
+    res.json({ success: true, data: { from, to, orders: orders.map((o) => ({ id: o.id, dept: o.dept, date: o.d, status: o.status, staff: o.staff_name || o.created_by || '', items: Number(o.items) })),
       items: lines.map((l) => ({ materialId: l.material_id || '', name: l.name, unit: l.unit || '', group: l.group_name || '', dept: l.dept, qty: Number(l.qty) })) } });
   }));
 
@@ -137,44 +95,66 @@ function register(app, pool) {
     res.json({ success: true, data: await loadOrder(req.params.branchId, req.params.dept, req.params.date) });
   }));
 
-  // action: save (lưu nháp) | submit (gửi) | approve (Trưởng bộ phận duyệt) | reopen (mở lại để sửa)
+  // Ghi phiếu vào Sổ theo dõi đơn đặt hàng (purchase_orders) và Theo dõi giao hàng Bếp (kitchen_orders). Không còn mã nào được đặt thì gỡ khỏi các báo cáo.
+  const mirror = async (client, branchId, dept, date, lines, who) => {
+    const d = DEPTS[dept];
+    const orderNo = `DH-${d.short}-${date.replace(/-/g, '')}`;
+    const [y, m, day] = date.split('-').map(Number);
+    const seq = 900 + day * 2 + d.idx;
+    const payload = { buyerCompany: '', supplierCode: '', supplierName: `${d.title} (nội bộ)`, note: '', cycleLabel: `${d.title} ngày ${vn(date)}`, showPrice: false, source: 'dept-order',
+      lines: lines.map((l) => ({ code: l.materialId, name: l.name, group: l.group, unit: l.unit, qty: l.orderQty, price: 0 })) };
+    const exist = (await client.query('SELECT id FROM purchase_orders WHERE branch_id = $1 AND order_year = $2 AND order_month = $3 AND seq = $4', [branchId, y, m, seq])).rows[0];
+    if (lines.length === 0) {
+      if (exist) await client.query('UPDATE purchase_orders SET deleted_at = NOW() WHERE id = $1', [exist.id]);
+    } else if (exist) {
+      await client.query('UPDATE purchase_orders SET payload = $2, line_count = $3, supplier_name = $4, total_amount = 0, deleted_at = NULL, created_at = $5 WHERE id = $1', [exist.id, JSON.stringify(payload), lines.length, payload.supplierName, `${date} 09:00:00`]);
+    } else {
+      await client.query(`INSERT INTO purchase_orders (branch_id, order_year, order_month, seq, order_no, buyer_company, supplier_code, supplier_name, total_amount, line_count, payload, created_at)
+        VALUES ($1,$2,$3,$4,$5,'','',$6,0,$7,$8,$9)`, [branchId, y, m, seq, orderNo, payload.supplierName, lines.length, JSON.stringify(payload), `${date} 09:00:00`]);
+    }
+    await client.query('DELETE FROM kitchen_orders WHERE branch_id = $1 AND order_no = $2', [branchId, orderNo]);
+    if (lines.length > 0) {
+      const r = await client.query(`INSERT INTO kitchen_orders (branch_id, order_no, order_date, delivery_date, supplier_name, file_name, uploaded_by, line_count)
+        VALUES ($1,$2,$3,$3,$4,$5,$6,$7) RETURNING id`, [branchId, orderNo, date, `${d.title} (nội bộ)`, 'Phiếu đặt hàng trong app', who, lines.length]);
+      await client.query(`INSERT INTO kitchen_order_lines (order_id, branch_id, line_no, group_name, code, name, unit, qty)
+        SELECT $1, $2, * FROM unnest($3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::numeric[])`,
+      [r.rows[0].id, branchId, lines.map((_, i) => i + 1), lines.map((l) => l.group), lines.map((l) => l.materialId), lines.map((l) => l.name), lines.map((l) => l.unit), lines.map((l) => l.orderQty)]);
+    }
+  };
+
+  // Lưu phiếu: chỉ lưu các mã có số lượng đặt > 0
   app.put('/api/dept-orders/:branchId/:dept/:date', wrap(async (req, res) => {
     if (!okDept(req, res)) return;
     const { branchId, dept, date } = req.params;
     if (!isDate(date)) return res.status(400).json({ success: false, message: 'Ngày không hợp lệ' });
-    const action = ['save', 'submit', 'approve', 'reopen'].includes(req.body.action) ? req.body.action : 'save';
-    const cur = (await pool.query('SELECT * FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0];
     const who = (req.user && (req.user.fullName || req.user.username)) || '';
-    if ((action === 'approve' || action === 'reopen') && !isManager(req.user)) return res.status(403).json({ success: false, message: 'Chỉ Trưởng bộ phận/Quản lý/Admin được duyệt hoặc mở lại phiếu' });
-    if (cur && cur.status === 'approved' && action !== 'reopen' && !isManager(req.user)) return res.status(400).json({ success: false, message: 'Phiếu đã được duyệt, cần Trưởng bộ phận mở lại mới sửa được' });
+    const cat = new Map((await catalog(branchId, dept)).map((x) => [x.materialId, x]));
+    const incoming = (Array.isArray(req.body.lines) ? req.body.lines : []).slice(0, 3000);
+    const lines = [];
+    const dup = new Set();
+    for (const l of incoming) {
+      const id = s(l.materialId, 50); const qty = n0(l.orderQty);
+      if (!id || qty <= 0 || dup.has(id)) continue;
+      dup.add(id);
+      const m = cat.get(id) || { name: s(l.name, 255), unit: s(l.unit, 40), spec: s(l.spec, 160), group: s(l.group, 120) };
+      lines.push({ materialId: id, name: m.name, unit: m.unit, spec: m.spec || '', group: m.group || NO_GROUP, stockQty: l.stockQty === '' || l.stockQty == null ? null : n0(l.stockQty), orderQty: qty });
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const o = (await client.query(`INSERT INTO dept_orders (branch_id, dept, order_date, created_by, staff_name) VALUES ($1,$2,$3,$4,$5)
-        ON CONFLICT (branch_id, dept, order_date) DO UPDATE SET updated_at = NOW() RETURNING id, status`, [branchId, dept, date, (req.user && req.user.username) || '', who])).rows[0];
-      if (action === 'save' || action === 'submit' || (action === 'approve' && Array.isArray(req.body.lines))) {
-        const tpl = await loadTemplate(branchId, dept);
-        const meta = new Map(); tpl.forEach((g) => g.items.forEach((it) => meta.set(it.id, { ...it, group: g.name })));
-        const incoming = Array.isArray(req.body.lines) ? req.body.lines : [];
-        await client.query('DELETE FROM dept_order_lines WHERE order_id = $1', [o.id]);
-        for (const l of incoming.slice(0, 1000)) {
-          const m = meta.get(Number(l.itemId)) || { materialId: l.materialId, name: l.name, spec: l.spec, unit: l.unit, group: l.group };
-          const stock = l.stockQty === '' || l.stockQty == null ? null : n0(l.stockQty);
-          const qty = l.orderQty === '' || l.orderQty == null ? null : n0(l.orderQty);
-          if (stock === null && qty === null) continue;
-          await client.query('INSERT INTO dept_order_lines (order_id, item_id, material_id, group_name, name, spec, unit, stock_qty, order_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (order_id, item_id) DO NOTHING',
-            [o.id, Number(l.itemId), s(m.materialId, 50) || null, s(m.group, 120), s(m.name, 255), s(m.spec, 160), s(m.unit, 40), stock, qty]);
-        }
+      const o = (await client.query(`INSERT INTO dept_orders (branch_id, dept, order_date, created_by, staff_name, status, submitted_at) VALUES ($1,$2,$3,$4,$5,'saved', NOW())
+        ON CONFLICT (branch_id, dept, order_date) DO UPDATE SET staff_name = EXCLUDED.staff_name, status = 'saved', submitted_at = NOW(), updated_at = NOW() RETURNING id`,
+      [branchId, dept, date, (req.user && req.user.username) || '', who])).rows[0];
+      if (req.body.note !== undefined) await client.query('UPDATE dept_orders SET note = $2 WHERE id = $1', [o.id, s(req.body.note, 500)]);
+      await client.query('DELETE FROM dept_order_qty WHERE order_id = $1', [o.id]);
+      for (const l of lines) {
+        await client.query('INSERT INTO dept_order_qty (order_id, material_id, group_name, name, spec, unit, stock_qty, order_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [o.id, l.materialId, l.group, l.name, l.spec, l.unit, l.stockQty, l.orderQty]);
       }
-      const note = req.body.note !== undefined ? s(req.body.note, 500) : null;
-      if (action === 'submit') await client.query("UPDATE dept_orders SET status = 'submitted', submitted_at = NOW(), staff_name = $2, note = COALESCE($3, note), approved_by = NULL, approved_at = NULL, updated_at = NOW() WHERE id = $1", [o.id, who, note]);
-      else if (action === 'approve') await client.query("UPDATE dept_orders SET status = 'approved', approved_by = $2, approved_at = NOW(), submitted_at = COALESCE(submitted_at, NOW()), note = COALESCE($3, note), updated_at = NOW() WHERE id = $1", [o.id, who, note]);
-      else if (action === 'reopen') await client.query("UPDATE dept_orders SET status = 'draft', approved_by = NULL, approved_at = NULL, updated_at = NOW() WHERE id = $1", [o.id]);
-      else await client.query("UPDATE dept_orders SET status = CASE WHEN status = 'new' THEN 'draft' ELSE status END, note = COALESCE($2, note), staff_name = $3, updated_at = NOW() WHERE id = $1", [o.id, note, who]);
+      if (lines.length === 0) await client.query('DELETE FROM dept_orders WHERE id = $1', [o.id]);
+      await mirror(client, branchId, dept, date, lines, who);
       await client.query('COMMIT');
-    } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
-    const msg = { save: 'Đã lưu nháp', submit: 'Đã gửi phiếu đặt hàng (số lượng đặt được cộng vào Kế hoạch mua)', approve: 'Trưởng bộ phận đã duyệt phiếu', reopen: 'Đã mở lại phiếu để sửa' }[action];
-    res.json({ success: true, message: msg, data: await loadOrder(branchId, dept, date) });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+    res.json({ success: true, message: lines.length ? `Đã lưu ${lines.length} mặt hàng có số lượng đặt — đã cộng vào Sổ theo dõi đơn đặt hàng, Nhập thực tế so với đơn đặt hàng, Theo dõi giao hàng Bếp và Kế hoạch mua` : 'Phiếu không có mặt hàng nào được đặt — đã gỡ phiếu của ngày này khỏi các báo cáo', data: await loadOrder(branchId, dept, date) });
   }));
 }
 

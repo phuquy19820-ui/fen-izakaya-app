@@ -14,7 +14,6 @@ export const NAV_ITEMS = [
     { label: 'Phiếu đặt hàng Bếp', href: '/dept-orders', tab: 'kitchen' },
     { label: 'Phiếu đặt hàng Vận hành', href: '/dept-orders', tab: 'ops' },
     { label: 'Tổng hợp đặt hàng theo ngày', href: '/dept-orders', tab: 'summary' },
-    { label: 'Thiết lập mẫu phiếu đặt hàng', href: '/dept-orders', tab: 'setup' },
     { label: 'Theo dõi giao hàng Bếp (so với đơn)', href: '/kitchen-orders' }
   ] },
   { key: 'sales', href: '/sales-report', label: '💰 Doanh thu theo món', children: [
