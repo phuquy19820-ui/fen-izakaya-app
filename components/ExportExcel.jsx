@@ -200,7 +200,7 @@ export default function ExportExcel() {
   };
 
   return (
-    <button onClick={run} disabled={busy} className="print:hidden"
+    <button onClick={run} disabled={busy} className="print:hidden excel-fab"
       style={{ position: 'fixed', right: 22, bottom: 16, zIndex: 58, background: '#16a34a', color: '#fff', border: '2px solid #fff', borderRadius: 999, padding: '9px 16px', fontWeight: 800, fontSize: 13, boxShadow: '0 3px 12px rgba(0,0,0,.3)', cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1 }}
       title="Xuất tất cả bảng đang hiển thị ra file Excel (.xlsx)">
       {busy ? '⏳ Đang xuất…' : '📥 Xuất Excel'}

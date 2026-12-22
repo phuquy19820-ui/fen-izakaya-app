@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import BranchNav from '../components/BranchNav';
@@ -18,8 +18,28 @@ const jsonOpts = (method, body) => ({ method, headers: { 'Content-Type': 'applic
 
 function useMobile() {
   const [m, setM] = useState(false);
-  useEffect(() => { const f = () => setM(window.innerWidth < 768); f(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  useEffect(() => { const f = () => setM(window.innerWidth < 1024); f(); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   return m;
+}
+
+// Bản nháp: số đang nhập được giữ trong máy để không mất khi chuyển app (Zalo…) và trình duyệt tải lại trang
+const DRAFT = 'deptDraft:';
+const readDraft = (key) => { try { return JSON.parse(window.localStorage.getItem(key)) || null; } catch (e) { return null; } };
+const writeDraft = (key, d) => { try { window.localStorage.setItem(key, JSON.stringify({ ...d, at: Date.now() })); } catch (e) { /* hết chỗ / bị chặn */ } };
+const dropDraft = (key) => { try { window.localStorage.removeItem(key); } catch (e) { /* bỏ qua */ } };
+// Ngày của bản nháp mới nhất (trong 2 ngày gần đây) của một phiếu
+function latestDraftDate(branch, dept) {
+  const prefix = `${DRAFT}${branch}:${dept}:`;
+  let best = null; let at = Date.now() - 2 * 24 * 3600 * 1000;
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (!k || !k.startsWith(prefix)) continue;
+      const d = readDraft(k);
+      if (d && d.at > at) { at = d.at; best = k.slice(prefix.length); }
+    }
+  } catch (e) { return null; }
+  return best;
 }
 
 // ===== Phiếu đặt hàng (đúng mẫu giấy: STT - Tên hàng - [Quy cách] - ĐVT - Số lượng tồn - Số lượng đặt) =====
@@ -33,13 +53,31 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
   const [onlyOrdered, setOnlyOrdered] = useState(false);
   const [cycleF, setCycleF] = useState('');
   const mobile = useMobile();
+  const draftKey = `${DRAFT}${branch}:${dept}:${date}`;
+  const seq = useRef(0);
   const load = useCallback(() => {
+    const n = ++seq.current;
     setOrder(null); setDirty(false); setMsg('');
-    call(`/api/dept-orders/${branch}/${dept}/${date}`).then((j) => (j.success ? setOrder(j.data) : setMsg(j.message))).catch((e) => setMsg(e.message));
-  }, [branch, dept, date]);
+    call(`/api/dept-orders/${branch}/${dept}/${date}`).then((j) => {
+      if (n !== seq.current) return;
+      if (!j.success) { setMsg(j.message); return; }
+      const d = readDraft(draftKey);
+      if (!d) { setOrder(j.data); return; }
+      const vals = d.vals || {};
+      setOrder({ ...j.data, note: d.note !== undefined ? d.note : j.data.note, groups: j.data.groups.map((g) => ({ ...g, items: g.items.map((it) => (vals[it.materialId] ? { ...it, ...vals[it.materialId] } : it)) })) });
+      setDirty(true);
+      setMsg('♻️ Đã khôi phục số liệu đang nhập dở (chưa lưu). Kiểm tra lại rồi bấm "Lưu phiếu đặt hàng".');
+    }).catch((e) => { if (n === seq.current) setMsg(e.message); });
+  }, [branch, dept, date, draftKey]);
   useEffect(() => { if (branch) load(); }, [load, branch]);
 
-  const setVal = (gi, ii, key, v) => { setDirty(true); setOrder((o) => ({ ...o, groups: o.groups.map((g, a) => (a !== gi ? g : { ...g, items: g.items.map((it, b) => (b !== ii ? it : { ...it, [key]: v })) })) })); };
+  const discard = () => { if (window.confirm('Bỏ toàn bộ số liệu đang nhập chưa lưu?')) { dropDraft(draftKey); load(); } };
+  const setNote = (v) => { setDirty(true); writeDraft(draftKey, { ...(readDraft(draftKey) || {}), note: v }); setOrder((o) => ({ ...o, note: v })); };
+  const setVal = (gi, ii, key, v) => {
+    const id = order.groups[gi].items[ii].materialId;
+    const d = readDraft(draftKey) || {};
+    writeDraft(draftKey, { ...d, vals: { ...(d.vals || {}), [id]: { ...((d.vals || {})[id] || {}), [key]: v } } });
+    setDirty(true); setOrder((o) => ({ ...o, groups: o.groups.map((g, a) => (a !== gi ? g : { ...g, items: g.items.map((it, b) => (b !== ii ? it : { ...it, [key]: v })) })) })); };
   // Đổi chu kỳ đặt hàng của một mã (gi, ii) hoặc cả nhóm (ii = -1): lưu ngay, không cần bấm Lưu phiếu
   const setCycle = async (gi, ii, cycle) => {
     const g = order.groups[gi];
@@ -50,10 +88,12 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
   };
   const save = async () => {
     setBusy(true); setMsg('');
+    let j;
     const lines = order.groups.flatMap((g) => g.items.filter((it) => Number(it.orderQty) > 0).map((it) => ({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, group: g.name, stockQty: it.stockQty, orderQty: it.orderQty })));
-    const j = await call(`/api/dept-orders/${branch}/${dept}/${date}`, jsonOpts('PUT', { lines, note: order.note }));
+    try { j = await call(`/api/dept-orders/${branch}/${dept}/${date}`, jsonOpts('PUT', { lines, note: order.note })); }
+    catch (e) { j = { success: false, message: 'Mất kết nối, chưa lưu được. Số đã nhập vẫn được giữ trên máy, hãy bấm Lưu lại.' }; }
     setBusy(false);
-    if (j.success) { setOrder(j.data); setDirty(false); if (onSaved) onSaved(j.message); else setMsg('✅ ' + j.message); } else setMsg('❌ ' + j.message);
+    if (j.success) { dropDraft(draftKey); setOrder(j.data); setDirty(false); if (onSaved) onSaved(j.message); else setMsg('✅ ' + j.message); } else setMsg('❌ ' + j.message);
   };
   if (!order) return <p className="p-4 text-gray-600">{msg || 'Đang tải danh mục NVL…'}</p>;
   const st = STATUS[order.status] || STATUS.new;
@@ -82,7 +122,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
         </div>
       </div>
       {msg && <p className="no-print text-sm font-semibold">{msg}</p>}
-      {dirty && <p className="no-print text-xs text-orange-600 font-bold">Có thay đổi chưa lưu — bấm "Lưu phiếu đặt hàng". Chỉ các mã có số lượng đặt mới được lưu và cộng vào báo cáo.</p>}
+      {dirty && <p className="no-print text-xs text-orange-600 font-bold">Có thay đổi chưa lưu — bấm "Lưu phiếu đặt hàng". Chỉ các mã có số lượng đặt mới được lưu và cộng vào báo cáo. Số đang nhập được giữ tạm trên máy này. <button onClick={discard} className="underline text-red-600 ml-1">Bỏ số đang nhập</button></p>}
       {order.groups.length === 0 && <p className="no-print bg-yellow-50 border border-yellow-300 rounded p-3 text-sm">Chưa có NVL / hàng hóa nào thuộc phiếu này trong chi nhánh. Hãy đồng bộ CUKCUK (có báo cáo tồn kho) để có danh mục.</p>}
 
       {mobile ? (
@@ -102,8 +142,9 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
                     <option value="">Chu kỳ cả nhóm…</option><option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option>
                   </select>
                 </div>
+                <div className="grid grid-cols-1 md:grid-cols-2">
                 {rows.map(({ it, ii }) => (
-                  <div key={it.materialId} className={`px-3 py-2 border-b ${Number(it.orderQty) > 0 ? 'bg-green-50' : ''}`}>
+                  <div key={it.materialId} className={`min-w-0 px-3 py-2 border-b md:border-r ${Number(it.orderQty) > 0 ? 'bg-green-50' : ''}`}>
                     <div className="flex items-start gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="font-semibold" style={{ fontSize: 15, lineHeight: 1.25 }}>{it.name}</div>
@@ -124,10 +165,11 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
                     </div>
                   </div>
                 ))}
+                </div>
               </div>
             );
           })}
-          <div className="px-3 py-2"><input value={order.note || ''} onChange={(e) => { setDirty(true); setOrder({ ...order, note: e.target.value }); }} placeholder="Ghi chú thêm (nếu có)" className="border rounded w-full px-2 py-2" style={{ fontSize: 16 }} /></div>
+          <div className="px-3 py-2"><input value={order.note || ''} onChange={(e) => setNote(e.target.value)} placeholder="Ghi chú thêm (nếu có)" className="border rounded w-full px-2 py-2" style={{ fontSize: 16 }} /></div>
           <div className="fixed left-0 right-0 bottom-0 bg-white border-t px-3 py-2 flex items-center gap-3" style={{ zIndex: 40, paddingBottom: 'max(8px, env(safe-area-inset-bottom))' }}>
             <div className="text-xs text-gray-600"><b className="text-base text-green-700">{total}</b><br />mã đã đặt</div>
             <button disabled={busy} onClick={save} className="flex-1 rounded-lg font-bold bg-green-600 text-white disabled:opacity-50" style={{ height: 46, fontSize: 16 }}>{busy ? '⏳ Đang lưu…' : '💾 Lưu phiếu đặt hàng'}</button>
@@ -191,7 +233,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
         </table>
         <div className="mt-2 text-sm" style={{ fontFamily: 'Times New Roman, serif' }}>
           <span className="no-print">Ghi chú: </span>
-          <input value={order.note || ''} onChange={(e) => { setDirty(true); setOrder({ ...order, note: e.target.value }); }} placeholder="Ghi chú thêm (nếu có)" className="border-b w-4/5 outline-none px-1" />
+          <input value={order.note || ''} onChange={(e) => setNote(e.target.value)} placeholder="Ghi chú thêm (nếu có)" className="border-b w-4/5 outline-none px-1" />
         </div>
         <div className="flex justify-between mt-6 text-sm px-6 text-center" style={{ fontFamily: 'Times New Roman, serif' }}>
           <div><div className="font-bold">Nhân viên đặt hàng</div><div className="mt-10">{order.staffName || ''}</div></div>
@@ -228,13 +270,31 @@ function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDa
           <button onClick={onBack} className="px-3 py-1.5 rounded font-bold bg-blue-600 text-white">📋 Danh sách phiếu theo ngày</button>
         </div>
       </div>
-      <div className="order-sheet bg-white border rounded p-4 sm:p-6 mx-auto" style={{ maxWidth: 860 }}>
+      <div className="order-sheet bg-white border rounded p-2 sm:p-6 mx-auto" style={{ maxWidth: 860 }}>
         <h1 className="text-center font-bold text-xl mb-4" style={{ fontFamily: 'Times New Roman, serif' }}>{DEPT_TITLE[dept]}</h1>
-        <div className="flex justify-between text-sm mb-1" style={{ fontFamily: 'Times New Roman, serif' }}>
+        <div className="flex flex-wrap justify-between text-sm mb-1" style={{ fontFamily: 'Times New Roman, serif' }}>
           <span>Ngày đặt hàng: <b>{vn(date)}</b></span><span>Chi nhánh: <b>{branchName}</b></span>
         </div>
         {o.groups.length === 0 ? <p className="p-6 text-center text-gray-500">Chưa có mặt hàng nào được đặt trong phiếu này.</p> : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="ov-cards border rounded">
+            {o.groups.map((g, gi) => (
+              <div key={gi}>
+                <div className="bg-gray-100 border-y px-2 py-1 font-bold text-sm">{g.name.toUpperCase()} <span className="font-normal text-gray-500">({g.items.length})</span></div>
+                {g.items.map((it) => (
+                  <div key={it.materialId} className="flex items-start gap-2 px-2 py-2 border-b">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold" style={{ fontSize: 15, lineHeight: 1.25 }}>{it.name}</div>
+                      <div className="text-xs text-gray-500 break-all">{it.code}</div>
+                      <div className="text-xs text-gray-700">{withSpec && it.spec ? `${it.spec} · ` : ''}<span style={{ color: CYCLE_COLOR[it.cycle] }}>{CYCLE_LABEL[it.cycle]}</span>{it.stockQty === '' ? '' : ` · Tồn: ${num(it.stockQty)}`}</div>
+                    </div>
+                    <div className="text-right whitespace-nowrap"><b className="text-green-700" style={{ fontSize: 18 }}>{num(it.orderQty)}</b> <span className="text-xs">{it.unit}</span></div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="ov-table overflow-x-auto">
             <table className="w-full border-collapse text-sm" style={{ fontFamily: 'Times New Roman, serif', minWidth: 520 }}>
               <thead><tr className="bg-gray-100">
                 <th className="border border-black px-1 py-0.5 w-10">STT</th><th className="border border-black px-1 py-0.5" style={{ width: 120 }}>MÃ HÀNG</th><th className="border border-black px-1 py-0.5">TÊN HÀNG</th>
@@ -263,6 +323,7 @@ function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDa
               </tbody>
             </table>
           </div>
+          </>
         )}
         {o.note ? <p className="mt-2 text-sm" style={{ fontFamily: 'Times New Roman, serif' }}>Ghi chú: {o.note}</p> : null}
         <div className="flex justify-between mt-6 text-sm px-6 text-center" style={{ fontFamily: 'Times New Roman, serif' }}>
@@ -345,6 +406,12 @@ export default function DeptOrders() {
   const [flash, setFlash] = useState('');
   useEffect(() => { const t = router.query.tab; if (t && ['kitchen', 'ops', 'summary'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   useEffect(() => { if (branch) fetch(`/api/branches/${branch}`).then((r) => r.json()).then((d) => d.success && setBranchInfo(d.data)).catch(() => {}); }, [branch]);
+  // Trang bị tải lại (vd: chuyển sang Zalo rồi quay lại): mở đúng ngày của phiếu đang nhập dở
+  useEffect(() => {
+    if (!branch || mode !== 'edit' || (tab !== 'kitchen' && tab !== 'ops')) return;
+    const d = latestDraftDate(branch, tab);
+    if (d) setDate(d);
+  }, [branch, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const openOrder = (dept, d) => { setDate(d); setTab(dept); setMode('view'); setFlash(''); if (typeof window !== 'undefined') window.history.replaceState(null, '', `?branch=${branch}&tab=${dept}`); };
   const titles = { kitchen: '📝 Phiếu đặt hàng Bếp', ops: '📝 Phiếu đặt hàng Vận hành', summary: '📋 Tổng hợp đặt hàng theo ngày' };
   return (
@@ -352,7 +419,9 @@ export default function DeptOrders() {
       <Head>
         <title>Đặt hàng Bếp / Vận hành</title>
         <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
-        <style>{`@media print { .no-print, nav, header, .print-hide { display: none !important; } body { background: #fff !important; } .order-sheet { border: none !important; max-width: none !important; } input { border: none !important; background: transparent !important; } select.cycle-sel { appearance: none; -webkit-appearance: none; border: none !important; } }`}</style>
+        <style>{`@media print { .no-print, nav, header, .print-hide { display: none !important; } body { background: #fff !important; } .order-sheet { border: none !important; max-width: none !important; } input { border: none !important; background: transparent !important; } select.cycle-sel { appearance: none; -webkit-appearance: none; border: none !important; } }
+          .ov-cards { display: none; }
+          @media screen and (max-width: 1023px) { .ov-cards { display: block; } .ov-table { display: none; } .excel-fab { display: none !important; } }`}</style>
       </Head>
       <div className="min-h-screen bg-gray-100 text-sm" style={{ overflowX: 'hidden' }}>
         <header className="pl-14 pr-3 sm:px-6 py-3 text-center text-white" style={{ backgroundColor: '#1e3a8a' }}>
