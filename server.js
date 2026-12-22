@@ -2411,7 +2411,7 @@ app.post('/api/purchase-orders', async (req, res) => {
       SELECT EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS y,
              EXTRACT(MONTH FROM (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS m`)).rows[0];
     const next = (await client.query(
-      'SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM purchase_orders WHERE branch_id = $1 AND order_year = $2 AND order_month = $3',
+      'SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM purchase_orders WHERE branch_id = $1 AND order_year = $2 AND order_month = $3 AND seq < 100000',
       [branchId, ym.y, ym.m])).rows[0].n;
     const orderNo = String(next).padStart(3, '0') + '/' + String(ym.m).padStart(2, '0') + '/' + ym.y;
     const payload = { buyerCompany, supplierCode, supplierName, supplierPhone, supplierAddress, deliveryDate, note, cycleLabel, showPrice, lines };

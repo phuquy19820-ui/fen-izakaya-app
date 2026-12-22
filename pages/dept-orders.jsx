@@ -6,7 +6,7 @@ import { useAuth } from '../components/AuthContext';
 import { canDelete } from '../components/permissions';
 
 const DEPT_TITLE = { kitchen: 'ĐƠN ĐẶT HÀNG BẾP', ops: 'ĐƠN ĐẶT HÀNG VẬN HÀNH' };
-const STATUS = { new: ['Chưa lập phiếu', '#6b7280'], saved: ['Đã lưu', '#16a34a'] };
+const STATUS = { new: ['Phiếu mới', '#6b7280'], saved: ['Đã lưu', '#16a34a'] };
 const CYCLE_LABEL = { day: 'Hàng ngày', week: 'Hàng tuần', month: 'Hàng tháng' };
 const CYCLE_COLOR = { day: '#16a34a', week: '#2563eb', month: '#b45309' };
 const todayVn = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
@@ -27,8 +27,8 @@ const DRAFT = 'deptDraft:';
 const readDraft = (key) => { try { return JSON.parse(window.localStorage.getItem(key)) || null; } catch (e) { return null; } };
 const writeDraft = (key, d) => { try { window.localStorage.setItem(key, JSON.stringify({ ...d, at: Date.now() })); } catch (e) { /* hết chỗ / bị chặn */ } };
 const dropDraft = (key) => { try { window.localStorage.removeItem(key); } catch (e) { /* bỏ qua */ } };
-// Ngày của bản nháp mới nhất (trong 2 ngày gần đây) của một phiếu
-function latestDraftDate(branch, dept) {
+// Bản nháp mới nhất (trong 2 ngày gần đây) của một bộ phận: { date, id }
+function latestDraft(branch, dept) {
   const prefix = `${DRAFT}${branch}:${dept}:`;
   let best = null; let at = Date.now() - 2 * 24 * 3600 * 1000;
   try {
@@ -39,12 +39,15 @@ function latestDraftDate(branch, dept) {
       if (d && d.at > at) { at = d.at; best = k.slice(prefix.length); }
     }
   } catch (e) { return null; }
-  return best;
+  if (!best) return null;
+  const [date, id] = best.split('#');
+  return { date, id: Number(id) || null };
 }
+const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 // ===== Phiếu đặt hàng (đúng mẫu giấy: STT - Tên hàng - [Quy cách] - ĐVT - Số lượng tồn - Số lượng đặt) =====
 // Phiếu liệt kê sẵn tất cả NVL theo nhóm hàng CUKCUK. Chỉ các mã có số lượng đặt mới được lưu.
-function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
+function OrderForm({ branch, branchName, dept, goDate, date, orderId, onSaved, onNew, onOpen }) {
   const [order, setOrder] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,12 +56,12 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
   const [onlyOrdered, setOnlyOrdered] = useState(false);
   const [cycleF, setCycleF] = useState('');
   const mobile = useMobile();
-  const draftKey = `${DRAFT}${branch}:${dept}:${date}`;
+  const draftKey = `${DRAFT}${branch}:${dept}:${date}${orderId ? `#${orderId}` : ''}`;
   const seq = useRef(0);
   const load = useCallback(() => {
     const n = ++seq.current;
     setOrder(null); setDirty(false); setMsg('');
-    call(`/api/dept-orders/${branch}/${dept}/${date}`).then((j) => {
+    call(`/api/dept-orders/${branch}/${dept}/${date}${orderId ? `?id=${orderId}` : ''}`).then((j) => {
       if (n !== seq.current) return;
       if (!j.success) { setMsg(j.message); return; }
       const d = readDraft(draftKey);
@@ -68,7 +71,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
       setDirty(true);
       setMsg('♻️ Đã khôi phục số liệu đang nhập dở (chưa lưu). Kiểm tra lại rồi bấm "Lưu phiếu đặt hàng".');
     }).catch((e) => { if (n === seq.current) setMsg(e.message); });
-  }, [branch, dept, date, draftKey]);
+  }, [branch, dept, date, orderId, draftKey]);
   useEffect(() => { if (branch) load(); }, [load, branch]);
 
   const discard = () => { if (window.confirm('Bỏ toàn bộ số liệu đang nhập chưa lưu?')) { dropDraft(draftKey); load(); } };
@@ -90,10 +93,13 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
     setBusy(true); setMsg('');
     let j;
     const lines = order.groups.flatMap((g) => g.items.filter((it) => Number(it.orderQty) > 0).map((it) => ({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, group: g.name, stockQty: it.stockQty, orderQty: it.orderQty })));
-    try { j = await call(`/api/dept-orders/${branch}/${dept}/${date}`, jsonOpts('PUT', { lines, note: order.note })); }
+    const d = readDraft(draftKey) || {};
+    const clientKey = d.key || newKey();
+    writeDraft(draftKey, { ...d, key: clientKey });
+    try { j = await call(`/api/dept-orders/${branch}/${dept}/${date}`, jsonOpts('PUT', { lines, note: order.note, id: orderId || undefined, clientKey })); }
     catch (e) { j = { success: false, message: 'Mất kết nối, chưa lưu được. Số đã nhập vẫn được giữ trên máy, hãy bấm Lưu lại.' }; }
     setBusy(false);
-    if (j.success) { dropDraft(draftKey); setOrder(j.data); setDirty(false); if (onSaved) onSaved(j.message); else setMsg('✅ ' + j.message); } else setMsg('❌ ' + j.message);
+    if (j.success) { dropDraft(draftKey); setDirty(false); onSaved(j.message, j.data.id); } else setMsg('❌ ' + j.message);
   };
   if (!order) return <p className="p-4 text-gray-600">{msg || 'Đang tải danh mục NVL…'}</p>;
   const st = STATUS[order.status] || STATUS.new;
@@ -121,6 +127,11 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
           <button onClick={() => window.print()} className="px-3 py-1.5 rounded font-bold border bg-white">🖨 In phiếu</button>
         </div>
       </div>
+      {orderId ? (
+        <p className="no-print bg-blue-50 border border-blue-300 rounded px-3 py-2 text-sm">✏️ Đang <b>sửa phiếu {order.orderNo}</b> — bấm Lưu sẽ cập nhật đúng phiếu này. <button onClick={onNew} className="underline text-blue-700 font-bold ml-1">➕ Tạo phiếu mới</button></p>
+      ) : (order.others || []).length > 0 && (
+        <p className="no-print bg-blue-50 border border-blue-300 rounded px-3 py-2 text-sm">Đây là <b>phiếu mới</b> (số phiếu tự cấp khi lưu). Ngày này đã có: {order.others.map((x) => <button key={x.id} onClick={() => onOpen(x.id)} className="underline text-blue-700 font-bold mr-2">{x.orderNo} ({x.items} mã{x.time ? `, ${x.time}` : ''})</button>)}</p>
+      )}
       {msg && <p className="no-print text-sm font-semibold">{msg}</p>}
       {dirty && <p className="no-print text-xs text-orange-600 font-bold">Có thay đổi chưa lưu — bấm "Lưu phiếu đặt hàng". Chỉ các mã có số lượng đặt mới được lưu và cộng vào báo cáo. Số đang nhập được giữ tạm trên máy này. <button onClick={discard} className="underline text-red-600 ml-1">Bỏ số đang nhập</button></p>}
       {order.groups.length === 0 && <p className="no-print bg-yellow-50 border border-yellow-300 rounded p-3 text-sm">Chưa có NVL / hàng hóa nào thuộc phiếu này trong chi nhánh. Hãy đồng bộ CUKCUK (có báo cáo tồn kho) để có danh mục.</p>}
@@ -246,11 +257,11 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
 }
 
 // ===== Trang kết quả sau khi lưu / chi tiết một phiếu: chỉ hiện các mã có số lượng đặt =====
-function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDate }) {
+function OrderView({ branch, branchName, dept, date, orderId, flash, onEdit, onBack, onNew }) {
   const { user } = useAuth();
   const [o, setO] = useState(null);
   const [err, setErr] = useState('');
-  useEffect(() => { setO(null); setErr(''); call(`/api/dept-orders/${branch}/${dept}/${date}?only=1`).then((j) => (j.success ? setO(j.data) : setErr(j.message))).catch((e) => setErr(e.message)); }, [branch, dept, date]);
+  useEffect(() => { setO(null); setErr(''); call(`/api/dept-orders/${branch}/${dept}/${date}?only=1&id=${orderId}`).then((j) => (j.success ? setO(j.data) : setErr(j.message))).catch((e) => setErr(e.message)); }, [branch, dept, date, orderId]);
   if (err) return <p className="p-4 text-red-600">{err}</p>;
   if (!o) return <p className="p-4 text-gray-600">Đang tải phiếu…</p>;
   const withSpec = dept === 'kitchen';
@@ -259,21 +270,20 @@ function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDa
     <div className="space-y-2">
       <div className="no-print bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2">
         {flash && <span className="text-sm font-semibold text-green-700 w-full">✅ {flash}</span>}
-        <button onClick={() => goDate && goDate(addDays(date, -1))} className="px-2 py-1 border rounded font-bold">◀</button>
-        <b>{vn(date)}</b>
-        <button onClick={() => goDate && goDate(addDays(date, 1))} className="px-2 py-1 border rounded font-bold">▶</button>
+        <b>Phiếu {o.orderNo || '—'}</b><span>{vn(date)}</span>
         <span className="text-sm"><b>{o.itemCount}</b> mặt hàng cần đặt</span>
         <div className="ml-auto flex flex-wrap gap-2">
-          <button onClick={onEdit} className="px-3 py-1.5 rounded font-bold border bg-white">✏️ Sửa phiếu</button>
+          <button onClick={onNew} className="px-3 py-1.5 rounded font-bold bg-green-600 text-white">➕ Đơn mới</button>
+          {o.status === 'saved' && <button onClick={onEdit} className="px-3 py-1.5 rounded font-bold border bg-white">✏️ Sửa phiếu</button>}
           <button onClick={() => window.print()} className="px-3 py-1.5 rounded font-bold border bg-white">🖨 In</button>
-          {canDelete(user) && o.status === 'saved' && <button onClick={async () => { if (await delOrder(branch, dept, date)) onBack(); }} className="px-3 py-1.5 rounded font-bold bg-red-600 text-white">🗑 Xóa phiếu</button>}
+          {canDelete(user) && o.status === 'saved' && <button onClick={async () => { if (await delOrder(branch, { id: o.id, orderNo: o.orderNo, dept, date })) onBack(); }} className="px-3 py-1.5 rounded font-bold bg-red-600 text-white">🗑 Xóa phiếu</button>}
           <button onClick={onBack} className="px-3 py-1.5 rounded font-bold bg-blue-600 text-white">📋 Danh sách phiếu theo ngày</button>
         </div>
       </div>
       <div className="order-sheet bg-white border rounded p-2 sm:p-6 mx-auto" style={{ maxWidth: 860 }}>
         <h1 className="text-center font-bold text-xl mb-4" style={{ fontFamily: 'Times New Roman, serif' }}>{DEPT_TITLE[dept]}</h1>
         <div className="flex flex-wrap justify-between text-sm mb-1" style={{ fontFamily: 'Times New Roman, serif' }}>
-          <span>Ngày đặt hàng: <b>{vn(date)}</b></span><span>Chi nhánh: <b>{branchName}</b></span>
+          <span>Số phiếu: <b>{o.orderNo}</b></span><span>Ngày đặt hàng: <b>{vn(date)}</b></span><span>Chi nhánh: <b>{branchName}</b></span>
         </div>
         {o.groups.length === 0 ? <p className="p-6 text-center text-gray-500">Chưa có mặt hàng nào được đặt trong phiếu này.</p> : (
           <>
@@ -336,9 +346,9 @@ function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDa
 }
 
 // ===== Tổng hợp theo ngày =====
-const delOrder = async (branch, dept, date) => {
-  if (!window.confirm(`Xóa ${DEPT_TITLE[dept]} ngày ${vn(date)}?\nCác dòng đơn tương ứng trong Sổ theo dõi đơn đặt hàng và Theo dõi giao hàng Bếp cũng bị xóa. Không thể hoàn tác.`)) return false;
-  const j = await call(`/api/dept-orders/${branch}/${dept}/${date}`, { method: 'DELETE' });
+const delOrder = async (branch, { id, orderNo, dept, date }) => {
+  if (!window.confirm(`Xóa ${DEPT_TITLE[dept]} số ${orderNo} ngày ${vn(date)}?\nCác dòng đơn tương ứng trong Sổ theo dõi đơn đặt hàng và Theo dõi giao hàng Bếp cũng bị xóa. Không thể hoàn tác.`)) return false;
+  const j = await call(`/api/dept-orders/order/${branch}/${id}`, { method: 'DELETE' });
   if (!j.success) { if (j.code !== 'NO_DELETE') window.alert('❌ ' + j.message); return false; }
   return true;
 };
@@ -365,17 +375,17 @@ function Summary({ branch, open }) {
       </div>
       <div className="bg-white border rounded overflow-auto">
         <table className="w-full text-sm border-collapse">
-          <thead className="bg-gray-100"><tr><th className="border px-2 py-1 text-left">Ngày</th><th className="border px-2 py-1 text-left">Phiếu</th><th className="border px-2 py-1 text-left">Tình trạng</th><th className="border px-2 py-1 text-left">Nhân viên đặt</th><th className="border px-2 py-1 text-right">Số mặt hàng đặt</th>{mayDelete && <th className="border px-2 py-1 w-16">Xóa</th>}</tr></thead>
+          <thead className="bg-gray-100"><tr><th className="border px-2 py-1 text-left">Số phiếu</th><th className="border px-2 py-1 text-left">Ngày</th><th className="border px-2 py-1 text-left">Phiếu</th><th className="border px-2 py-1 text-left">Tình trạng</th><th className="border px-2 py-1 text-left">Nhân viên đặt</th><th className="border px-2 py-1 text-right">Số mặt hàng đặt</th>{mayDelete && <th className="border px-2 py-1 w-16">Xóa</th>}</tr></thead>
           <tbody>
             {(data ? data.orders : []).map((o) => (
-              <tr key={o.id} className="hover:bg-blue-50 cursor-pointer" onClick={() => open(o.dept, o.date)}>
-                <td className="border px-2 py-1">{vn(o.date)}</td><td className="border px-2 py-1">{DEPT_TITLE[o.dept]}</td>
+              <tr key={o.id} className="hover:bg-blue-50 cursor-pointer" onClick={() => open(o.dept, o.date, o.id)}>
+                <td className="border px-2 py-1 font-bold whitespace-nowrap">{o.orderNo}</td><td className="border px-2 py-1">{vn(o.date)}</td><td className="border px-2 py-1">{DEPT_TITLE[o.dept]}</td>
                 <td className="border px-2 py-1"><b style={{ color: (STATUS[o.status] || STATUS.new)[1] }}>{(STATUS[o.status] || STATUS.new)[0]}</b></td>
                 <td className="border px-2 py-1">{o.staff}</td><td className="border px-2 py-1 text-right">{o.items}</td>
-                {mayDelete && <td className="border px-2 py-1 text-center" onClick={(e) => e.stopPropagation()}><button onClick={async () => { if (await delOrder(branch, o.dept, o.date)) load(); }} className="bg-red-600 hover:bg-red-700 text-white px-2 rounded font-bold" title="Xóa phiếu">🗑</button></td>}
+                {mayDelete && <td className="border px-2 py-1 text-center" onClick={(e) => e.stopPropagation()}><button onClick={async () => { if (await delOrder(branch, o)) load(); }} className="bg-red-600 hover:bg-red-700 text-white px-2 rounded font-bold" title="Xóa phiếu">🗑</button></td>}
               </tr>
             ))}
-            {data && data.orders.length === 0 && <tr><td colSpan={mayDelete ? 6 : 5} className="p-4 text-center text-gray-500">Chưa có phiếu nào trong khoảng ngày này.</td></tr>}
+            {data && data.orders.length === 0 && <tr><td colSpan={mayDelete ? 7 : 6} className="p-4 text-center text-gray-500">Chưa có phiếu nào trong khoảng ngày này.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -402,17 +412,20 @@ export default function DeptOrders() {
   const [branchInfo, setBranchInfo] = useState(null);
   const [tab, setTab] = useState('kitchen');
   const [date, setDate] = useState(todayVn());
+  const [orderId, setOrderId] = useState(null);
   const [mode, setMode] = useState('edit');
   const [flash, setFlash] = useState('');
-  useEffect(() => { const t = router.query.tab; if (t && ['kitchen', 'ops', 'summary'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
+  useEffect(() => { const t = router.query.tab; if (t && ['kitchen', 'ops', 'summary'].includes(String(t))) setTab(String(t)); setMode('edit'); setOrderId(null); setFlash(''); }, [router.asPath]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (branch) fetch(`/api/branches/${branch}`).then((r) => r.json()).then((d) => d.success && setBranchInfo(d.data)).catch(() => {}); }, [branch]);
   // Trang bị tải lại (vd: chuyển sang Zalo rồi quay lại): mở đúng ngày của phiếu đang nhập dở
   useEffect(() => {
     if (!branch || mode !== 'edit' || (tab !== 'kitchen' && tab !== 'ops')) return;
-    const d = latestDraftDate(branch, tab);
-    if (d) setDate(d);
+    const d = latestDraft(branch, tab);
+    if (d) { setDate(d.date); setOrderId(d.id); }
   }, [branch, tab]); // eslint-disable-line react-hooks/exhaustive-deps
-  const openOrder = (dept, d) => { setDate(d); setTab(dept); setMode('view'); setFlash(''); if (typeof window !== 'undefined') window.history.replaceState(null, '', `?branch=${branch}&tab=${dept}`); };
+  const changeDate = (d) => { setDate(d); setOrderId(null); };
+  const newOrder = () => { setOrderId(null); setMode('edit'); setFlash(''); window.scrollTo(0, 0); };
+  const openOrder = (dept, d, id) => { setDate(d); setOrderId(id); setTab(dept); setMode('view'); setFlash(''); if (typeof window !== 'undefined') window.history.replaceState(null, '', `?branch=${branch}&tab=${dept}`); };
   const titles = { kitchen: '📝 Phiếu đặt hàng Bếp', ops: '📝 Phiếu đặt hàng Vận hành', summary: '📋 Tổng hợp đặt hàng theo ngày' };
   return (
     <>
@@ -432,9 +445,9 @@ export default function DeptOrders() {
         <div className="p-2 sm:p-4 space-y-2" style={{ maxWidth: 1200, margin: '0 auto', overflowX: 'hidden' }}>
           <h2 className="no-print font-bold text-base text-gray-800">{titles[tab]}</h2>
           {!branch ? <p>Chưa chọn chi nhánh.</p> : (tab === 'kitchen' || tab === 'ops') ? (mode === 'view' ? (
-            <OrderView key={`${tab}-${date}`} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} flash={flash} goDate={setDate} onEdit={() => { setMode('edit'); setFlash(''); }} onBack={() => { setMode('edit'); setFlash(''); setTab('summary'); window.history.replaceState(null, '', `?branch=${branch}&tab=summary`); }} />
+            <OrderView key={`${tab}-${orderId}`} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} orderId={orderId} flash={flash} onNew={newOrder} onEdit={() => { setMode('edit'); setFlash(''); }} onBack={() => { setMode('edit'); setOrderId(null); setFlash(''); setTab('summary'); window.history.replaceState(null, '', `?branch=${branch}&tab=summary`); }} />
           ) : (
-            <OrderForm key={tab} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} goDate={setDate} onSaved={(m) => { setFlash(m); setMode('view'); window.scrollTo(0, 0); }} />
+            <OrderForm key={`${tab}-${orderId || 'new'}`} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} orderId={orderId} goDate={changeDate} onNew={newOrder} onOpen={(id) => { setOrderId(id); setMode('view'); window.scrollTo(0, 0); }} onSaved={(m, id) => { setFlash(m); setOrderId(id); setMode('view'); window.scrollTo(0, 0); }} />
           )
           ) : tab === 'summary' ? <Summary branch={branch} open={openOrder} /> : null}
         </div>

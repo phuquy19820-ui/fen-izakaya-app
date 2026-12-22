@@ -38,6 +38,42 @@ async function init(pool) {
     order_id INT NOT NULL REFERENCES dept_orders(id) ON DELETE CASCADE, material_id VARCHAR(50) NOT NULL, group_name VARCHAR(120),
     name VARCHAR(255), spec VARCHAR(160), unit VARCHAR(40), stock_qty NUMERIC(18,4), order_qty NUMERIC(18,4), PRIMARY KEY (order_id, material_id)
   )`);
+  // Mỗi lần đặt là một phiếu riêng có số phiếu (trước đây mỗi ngày chỉ một phiếu cho mỗi bộ phận)
+  for (const col of ['order_no VARCHAR(20)', 'order_seq INT', 'client_key VARCHAR(40)']) await pool.query(`ALTER TABLE dept_orders ADD COLUMN IF NOT EXISTS ${col}`);
+  await pool.query('ALTER TABLE dept_orders DROP CONSTRAINT IF EXISTS dept_orders_branch_id_dept_order_date_key');
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS dept_orders_client_key ON dept_orders (branch_id, dept, client_key) WHERE client_key IS NOT NULL');
+  // Bộ đếm theo chi nhánh + bộ phận + tháng: số đã cấp không dùng lại, kể cả khi phiếu bị xóa
+  await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_counter (
+    branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, ym VARCHAR(7) NOT NULL, last_no INT NOT NULL, PRIMARY KEY (branch_id, dept, ym)
+  )`);
+  await numberOldOrders(pool);
+}
+
+async function nextNumber(client, branchId, dept, date) {
+  const ym = date.substring(0, 7);
+  const n = (await client.query(`INSERT INTO dept_order_counter (branch_id, dept, ym, last_no) VALUES ($1,$2,$3,1)
+    ON CONFLICT (branch_id, dept, ym) DO UPDATE SET last_no = dept_order_counter.last_no + 1 RETURNING last_no`, [branchId, dept, ym])).rows[0].last_no;
+  return { seq: n, orderNo: `${DEPTS[dept].short}-${n}/${ym.substring(5)}-${ym.substring(0, 4)}` };
+}
+// Seq của dòng đơn nội bộ trong purchase_orders: tách dải riêng để không làm nhảy số đơn mua hàng thường
+const mirrorSeq = (dept, n) => 100000 + n * 2 + DEPTS[dept].idx;
+
+// Cấp số cho các phiếu lập trước khi có số phiếu, đổi luôn số trên các báo cáo
+async function numberOldOrders(pool) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const rows = (await client.query(`SELECT id, branch_id, dept, to_char(order_date, 'YYYY-MM-DD') AS d FROM dept_orders WHERE order_no IS NULL ORDER BY order_date, id FOR UPDATE`)).rows;
+    for (const o of rows) {
+      if (!DEPTS[o.dept]) continue;
+      const { seq, orderNo } = await nextNumber(client, o.branch_id, o.dept, o.d);
+      const old = `DH-${DEPTS[o.dept].short}-${o.d.replace(/-/g, '')}`;
+      await client.query('UPDATE dept_orders SET order_no = $2, order_seq = $3 WHERE id = $1', [o.id, orderNo, seq]);
+      await client.query('UPDATE purchase_orders SET order_no = $3, seq = $4 WHERE branch_id = $1 AND order_no = $2', [o.branch_id, old, orderNo, mirrorSeq(o.dept, seq)]);
+      await client.query('UPDATE kitchen_orders SET order_no = $3 WHERE branch_id = $1 AND order_no = $2', [o.branch_id, old, orderNo]);
+    }
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
 }
 
 // Tổng số lượng Bếp / Vận hành đã đặt theo NVL trong một khoảng ngày — dùng cho Kế hoạch mua
@@ -81,9 +117,19 @@ function register(app, pool) {
     return out.filter((x) => !/ban thanh pham|\bbtp\b/.test(nz(x.group))); // bán thành phẩm tự sản xuất, không đặt mua
   };
 
-  const loadOrder = async (branchId, dept, date) => {
+  const findOrder = async (db, branchId, dept, id) => (Number(id) > 0
+    ? (await db.query(`SELECT *, to_char(order_date, 'YYYY-MM-DD') AS d FROM dept_orders WHERE id = $1 AND branch_id = $2 AND dept = $3`, [Number(id), branchId, dept])).rows[0] || null
+    : null);
+  // Các phiếu đã lập trong ngày
+  const dayOrders = async (branchId, dept, date) => (await pool.query(`SELECT o.id, o.order_no, COALESCE(NULLIF(o.staff_name, ''), o.created_by) AS staff, to_char(o.submitted_at + INTERVAL '7 hours', 'HH24:MI') AS t,
+    (SELECT COUNT(*) FROM dept_order_qty l WHERE l.order_id = o.id AND COALESCE(l.order_qty, 0) > 0) AS items
+    FROM dept_orders o WHERE o.branch_id = $1 AND o.dept = $2 AND o.order_date = $3 ORDER BY o.order_seq`, [branchId, dept, date])).rows
+    .map((x) => ({ id: x.id, orderNo: x.order_no, staff: x.staff || '', time: x.t || '', items: Number(x.items) }));
+
+  // id rỗng = phiếu mới (trống); có id = mở phiếu đã lưu để sửa
+  const loadOrder = async (branchId, dept, date, id) => {
     const items = await catalog(branchId, dept);
-    const o = (await pool.query('SELECT * FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0] || null;
+    const o = await findOrder(pool, branchId, dept, id);
     const lines = o ? (await pool.query('SELECT * FROM dept_order_qty WHERE order_id = $1', [o.id])).rows : [];
     const byId = new Map(lines.map((l) => [l.material_id, l]));
     const cyc = new Map((await pool.query('SELECT item_code, cycle FROM dept_item_cycle WHERE branch_id = $1', [branchId])).rows.map((r) => [r.item_code, r.cycle]));
@@ -99,12 +145,12 @@ function register(app, pool) {
     lines.filter((l) => !seen.has(l.material_id)).forEach((l) => push({ materialId: l.material_id, name: l.name, spec: l.spec || '', unit: l.unit || '', group: l.group_name }, l));
     const list = Array.from(groups.entries()).sort((a, b) => (a[0] === NO_GROUP) - (b[0] === NO_GROUP) || a[0].localeCompare(b[0], 'vi'))
       .map(([name, its]) => ({ name, items: its.sort((a, b) => a.name.localeCompare(b.name, 'vi')) }));
-    return { dept, title: DEPTS[dept].title, date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', savedAt: o ? o.updated_at : null, groups: list };
+    return { id: o ? o.id : null, orderNo: o ? o.order_no : '', dept, title: DEPTS[dept].title, date: o ? o.d : date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', savedAt: o ? o.updated_at : null, others: await dayOrders(branchId, dept, date), groups: list };
   };
 
   // Chi tiết phiếu đã lưu: chỉ các mã có số lượng đặt
-  const loadSaved = async (branchId, dept, date) => {
-    const o = (await pool.query('SELECT * FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0] || null;
+  const loadSaved = async (branchId, dept, date, id) => {
+    const o = await findOrder(pool, branchId, dept, id);
     const lines = o ? (await pool.query('SELECT * FROM dept_order_qty WHERE order_id = $1 AND COALESCE(order_qty, 0) > 0', [o.id])).rows : [];
     const cyc = new Map((await pool.query('SELECT item_code, cycle FROM dept_item_cycle WHERE branch_id = $1', [branchId])).rows.map((r) => [r.item_code, r.cycle]));
     const groups = new Map();
@@ -116,20 +162,20 @@ function register(app, pool) {
     });
     const list = Array.from(groups.entries()).sort((a, b) => (a[0] === NO_GROUP) - (b[0] === NO_GROUP) || a[0].localeCompare(b[0], 'vi'))
       .map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'vi')) }));
-    return { dept, title: DEPTS[dept].title, date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', savedAt: o ? o.updated_at : null, itemCount: lines.length, groups: list };
+    return { id: o ? o.id : null, orderNo: o ? o.order_no : '', dept, title: DEPTS[dept].title, date: o ? o.d : date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', savedAt: o ? o.updated_at : null, itemCount: lines.length, groups: list };
   };
 
   app.get('/api/dept-orders/summary/:branchId', wrap(async (req, res) => {
     const { branchId } = req.params;
     const from = isDate(req.query.from) ? req.query.from : new Date(Date.now() + 7 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10);
     const to = isDate(req.query.to) ? req.query.to : new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-    const orders = (await pool.query(`SELECT o.id, o.dept, to_char(o.order_date, 'YYYY-MM-DD') AS d, o.status, o.staff_name, o.created_by,
+    const orders = (await pool.query(`SELECT o.id, o.order_no, o.dept, to_char(o.order_date, 'YYYY-MM-DD') AS d, o.status, o.staff_name, o.created_by,
       (SELECT COUNT(*) FROM dept_order_qty l WHERE l.order_id = o.id AND COALESCE(l.order_qty, 0) > 0) AS items
-      FROM dept_orders o WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 ORDER BY o.order_date DESC, o.dept`, [branchId, from, to])).rows;
+      FROM dept_orders o WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 ORDER BY o.order_date DESC, o.dept, o.order_seq DESC`, [branchId, from, to])).rows;
     const lines = (await pool.query(`SELECT l.material_id, l.name, l.unit, l.group_name, o.dept, SUM(l.order_qty) AS qty FROM dept_order_qty l JOIN dept_orders o ON o.id = l.order_id
       WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND COALESCE(l.order_qty, 0) > 0
       GROUP BY l.material_id, l.name, l.unit, l.group_name, o.dept ORDER BY l.group_name, l.name`, [branchId, from, to])).rows;
-    res.json({ success: true, data: { from, to, orders: orders.map((o) => ({ id: o.id, dept: o.dept, date: o.d, status: o.status, staff: o.staff_name || o.created_by || '', items: Number(o.items) })),
+    res.json({ success: true, data: { from, to, orders: orders.map((o) => ({ id: o.id, orderNo: o.order_no || '', dept: o.dept, date: o.d, status: o.status, staff: o.staff_name || o.created_by || '', items: Number(o.items) })),
       items: lines.map((l) => ({ materialId: l.material_id || '', name: l.name, unit: l.unit || '', group: l.group_name || '', dept: l.dept, qty: Number(l.qty) })) } });
   }));
 
@@ -145,18 +191,18 @@ function register(app, pool) {
   app.get('/api/dept-orders/:branchId/:dept/:date', wrap(async (req, res) => {
     if (!okDept(req, res)) return;
     if (!isDate(req.params.date)) return res.status(400).json({ success: false, message: 'Ngày không hợp lệ' });
-    res.json({ success: true, data: req.query.only === '1' ? await loadSaved(req.params.branchId, req.params.dept, req.params.date) : await loadOrder(req.params.branchId, req.params.dept, req.params.date) });
+    res.json({ success: true, data: req.query.only === '1' ? await loadSaved(req.params.branchId, req.params.dept, req.params.date, req.query.id) : await loadOrder(req.params.branchId, req.params.dept, req.params.date, req.query.id) });
   }));
 
   // Ghi phiếu vào Sổ theo dõi đơn đặt hàng (purchase_orders) và Theo dõi giao hàng Bếp (kitchen_orders). Không còn mã nào được đặt thì gỡ khỏi các báo cáo.
-  const mirror = async (client, branchId, dept, date, lines, who) => {
+  const mirror = async (client, branchId, order, lines, who) => {
+    const { dept, date, orderNo } = order;
     const d = DEPTS[dept];
-    const orderNo = `DH-${d.short}-${date.replace(/-/g, '')}`;
-    const [y, m, day] = date.split('-').map(Number);
-    const seq = 900 + day * 2 + d.idx;
+    const [y, m] = date.split('-').map(Number);
+    const seq = mirrorSeq(dept, order.seq);
     const payload = { buyerCompany: '', supplierCode: '', supplierName: `${d.title} (nội bộ)`, note: '', cycleLabel: `${d.title} ngày ${vn(date)}`, showPrice: false, source: 'dept-order',
       lines: lines.map((l) => ({ code: l.materialId, name: l.name, group: l.group, unit: l.unit, qty: l.orderQty, price: 0 })) };
-    const exist = (await client.query('SELECT id FROM purchase_orders WHERE branch_id = $1 AND order_year = $2 AND order_month = $3 AND seq = $4', [branchId, y, m, seq])).rows[0];
+    const exist = (await client.query('SELECT id FROM purchase_orders WHERE branch_id = $1 AND order_no = $2', [branchId, orderNo])).rows[0];
     if (lines.length === 0) {
       if (exist) await client.query('UPDATE purchase_orders SET deleted_at = NOW() WHERE id = $1', [exist.id]);
     } else if (exist) {
@@ -192,40 +238,52 @@ function register(app, pool) {
       const m = cat.get(id) || { name: s(l.name, 255), unit: s(l.unit, 40), spec: s(l.spec, 160), group: s(l.group, 120) };
       lines.push({ materialId: id, name: m.name, unit: m.unit, spec: m.spec || '', group: m.group || NO_GROUP, stockQty: l.stockQty === '' || l.stockQty == null ? null : n0(l.stockQty), orderQty: qty });
     }
+    // Mỗi lần bấm Lưu trên phiếu mới = một đơn mới; chỉ khi mở "Sửa phiếu" (có id) mới ghi vào đơn cũ.
+    // clientKey chống tạo trùng khi mạng lỗi và nhân viên bấm Lưu lại.
+    const editId = Number(req.body.id) || 0;
+    const clientKey = s(req.body.clientKey, 40) || null;
+    if (lines.length === 0) return res.status(400).json({ success: false, message: editId ? 'Phiếu không còn mặt hàng nào. Muốn hủy phiếu, hãy dùng nút Xóa.' : 'Chưa nhập số lượng đặt cho mặt hàng nào' });
     const client = await pool.connect();
+    let order;
     try {
       await client.query('BEGIN');
-      const o = (await client.query(`INSERT INTO dept_orders (branch_id, dept, order_date, created_by, staff_name, status, submitted_at) VALUES ($1,$2,$3,$4,$5,'saved', NOW())
-        ON CONFLICT (branch_id, dept, order_date) DO UPDATE SET staff_name = EXCLUDED.staff_name, status = 'saved', submitted_at = NOW(), updated_at = NOW() RETURNING id`,
-      [branchId, dept, date, (req.user && req.user.username) || '', who])).rows[0];
-      if (req.body.note !== undefined) await client.query('UPDATE dept_orders SET note = $2 WHERE id = $1', [o.id, s(req.body.note, 500)]);
-      await client.query('DELETE FROM dept_order_qty WHERE order_id = $1', [o.id]);
-      for (const l of lines) {
-        await client.query('INSERT INTO dept_order_qty (order_id, material_id, group_name, name, spec, unit, stock_qty, order_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [o.id, l.materialId, l.group, l.name, l.spec, l.unit, l.stockQty, l.orderQty]);
+      let o = await findOrder(client, branchId, dept, editId);
+      if (editId && !o) { await client.query('ROLLBACK'); return res.status(404).json({ success: false, message: 'Phiếu này không còn (có thể đã bị xóa)' }); }
+      if (!o && clientKey) o = (await client.query(`SELECT *, to_char(order_date, 'YYYY-MM-DD') AS d FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND client_key = $3`, [branchId, dept, clientKey])).rows[0] || null;
+      if (o) {
+        order = { id: o.id, dept, date: o.d, seq: o.order_seq, orderNo: o.order_no };
+        await client.query('UPDATE dept_orders SET submitted_at = NOW(), updated_at = NOW() WHERE id = $1', [o.id]);
+      } else {
+        const num = await nextNumber(client, branchId, dept, date);
+        const ins = await client.query(`INSERT INTO dept_orders (branch_id, dept, order_date, order_no, order_seq, client_key, created_by, staff_name, status, submitted_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'saved', NOW()) RETURNING id`, [branchId, dept, date, num.orderNo, num.seq, clientKey, (req.user && req.user.username) || '', who]);
+        order = { id: ins.rows[0].id, dept, date, seq: num.seq, orderNo: num.orderNo };
       }
-      if (lines.length === 0) await client.query('DELETE FROM dept_orders WHERE id = $1', [o.id]);
-      await mirror(client, branchId, dept, date, lines, who);
+      if (req.body.note !== undefined) await client.query('UPDATE dept_orders SET note = $2 WHERE id = $1', [order.id, s(req.body.note, 500)]);
+      await client.query('DELETE FROM dept_order_qty WHERE order_id = $1', [order.id]);
+      for (const l of lines) {
+        await client.query('INSERT INTO dept_order_qty (order_id, material_id, group_name, name, spec, unit, stock_qty, order_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [order.id, l.materialId, l.group, l.name, l.spec, l.unit, l.stockQty, l.orderQty]);
+      }
+      await mirror(client, branchId, order, lines, who);
       await client.query('COMMIT');
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
-    res.json({ success: true, message: lines.length ? `Đã lưu ${lines.length} mặt hàng có số lượng đặt — đã cộng vào Sổ theo dõi đơn đặt hàng, Nhập thực tế so với đơn đặt hàng, Theo dõi giao hàng Bếp và Kế hoạch mua` : 'Phiếu không có mặt hàng nào được đặt — đã gỡ phiếu của ngày này khỏi các báo cáo', data: await loadOrder(branchId, dept, date) });
+    res.json({ success: true, message: `Đã lưu phiếu ${order.orderNo} (${lines.length} mặt hàng) — đã cộng vào các báo cáo đặt hàng và Kế hoạch mua`, data: { id: order.id, orderNo: order.orderNo, date: order.date } });
   }));
 
   // Xóa cả phiếu (kèm dòng đơn trong Sổ theo dõi đơn đặt hàng / Theo dõi giao hàng Bếp). Quyền xóa kiểm tra ở middleware (admin hoặc tài khoản được cấp "Được xóa dữ liệu")
-  app.delete('/api/dept-orders/:branchId/:dept/:date', wrap(async (req, res) => {
-    if (!okDept(req, res)) return;
-    const { branchId, dept, date } = req.params;
-    if (!isDate(date)) return res.status(400).json({ success: false, message: 'Ngày không hợp lệ' });
+  app.delete('/api/dept-orders/order/:branchId/:id', wrap(async (req, res) => {
+    const { branchId } = req.params;
     const client = await pool.connect();
+    let o;
     try {
       await client.query('BEGIN');
-      const o = (await client.query('SELECT id FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0];
+      o = (await client.query(`SELECT *, to_char(order_date, 'YYYY-MM-DD') AS d FROM dept_orders WHERE id = $1 AND branch_id = $2 FOR UPDATE`, [Number(req.params.id) || 0, branchId])).rows[0];
       if (!o) { await client.query('ROLLBACK'); return res.status(404).json({ success: false, message: 'Không tìm thấy phiếu' }); }
-      await client.query('DELETE FROM dept_order_qty WHERE order_id = $1', [o.id]);
-      await client.query('DELETE FROM dept_orders WHERE id = $1', [o.id]);
-      await mirror(client, branchId, dept, date, [], (req.user && req.user.fullName) || '');
+      await client.query('DELETE FROM dept_orders WHERE id = $1', [o.id]); // dòng hàng xóa theo (ON DELETE CASCADE)
+      await mirror(client, branchId, { dept: o.dept, date: o.d, seq: o.order_seq, orderNo: o.order_no }, [], (req.user && req.user.fullName) || '');
       await client.query('COMMIT');
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
-    res.json({ success: true, message: 'Đã xóa phiếu đặt hàng và các dòng tương ứng trong báo cáo đặt hàng' });
+    res.json({ success: true, message: `Đã xóa phiếu ${o.order_no} và các dòng tương ứng trong báo cáo đặt hàng` });
   }));
 }
 
