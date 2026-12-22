@@ -22,7 +22,7 @@ function useMobile() {
 
 // ===== Phiếu đặt hàng (đúng mẫu giấy: STT - Tên hàng - [Quy cách] - ĐVT - Số lượng tồn - Số lượng đặt) =====
 // Phiếu liệt kê sẵn tất cả NVL theo nhóm hàng CUKCUK. Chỉ các mã có số lượng đặt mới được lưu.
-function OrderForm({ branch, branchName, dept, goDate, date }) {
+function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
   const [order, setOrder] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,7 +51,7 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
     const lines = order.groups.flatMap((g) => g.items.filter((it) => Number(it.orderQty) > 0).map((it) => ({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, group: g.name, stockQty: it.stockQty, orderQty: it.orderQty })));
     const j = await call(`/api/dept-orders/${branch}/${dept}/${date}`, jsonOpts('PUT', { lines, note: order.note }));
     setBusy(false);
-    if (j.success) { setOrder(j.data); setDirty(false); setMsg('✅ ' + j.message); } else setMsg('❌ ' + j.message);
+    if (j.success) { setOrder(j.data); setDirty(false); if (onSaved) onSaved(j.message); else setMsg('✅ ' + j.message); } else setMsg('❌ ' + j.message);
   };
   if (!order) return <p className="p-4 text-gray-600">{msg || 'Đang tải danh mục NVL…'}</p>;
   const st = STATUS[order.status] || STATUS.new;
@@ -201,6 +201,75 @@ function OrderForm({ branch, branchName, dept, goDate, date }) {
   );
 }
 
+// ===== Trang kết quả sau khi lưu / chi tiết một phiếu: chỉ hiện các mã có số lượng đặt =====
+function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDate }) {
+  const [o, setO] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { setO(null); setErr(''); call(`/api/dept-orders/${branch}/${dept}/${date}?only=1`).then((j) => (j.success ? setO(j.data) : setErr(j.message))).catch((e) => setErr(e.message)); }, [branch, dept, date]);
+  if (err) return <p className="p-4 text-red-600">{err}</p>;
+  if (!o) return <p className="p-4 text-gray-600">Đang tải phiếu…</p>;
+  const withSpec = dept === 'kitchen';
+  let stt = 0;
+  return (
+    <div className="space-y-2">
+      <div className="no-print bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2">
+        {flash && <span className="text-sm font-semibold text-green-700 w-full">✅ {flash}</span>}
+        <button onClick={() => goDate && goDate(addDays(date, -1))} className="px-2 py-1 border rounded font-bold">◀</button>
+        <b>{vn(date)}</b>
+        <button onClick={() => goDate && goDate(addDays(date, 1))} className="px-2 py-1 border rounded font-bold">▶</button>
+        <span className="text-sm"><b>{o.itemCount}</b> mặt hàng cần đặt</span>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button onClick={onEdit} className="px-3 py-1.5 rounded font-bold border bg-white">✏️ Sửa phiếu</button>
+          <button onClick={() => window.print()} className="px-3 py-1.5 rounded font-bold border bg-white">🖨 In</button>
+          <button onClick={onBack} className="px-3 py-1.5 rounded font-bold bg-blue-600 text-white">📋 Danh sách phiếu theo ngày</button>
+        </div>
+      </div>
+      <div className="order-sheet bg-white border rounded p-4 sm:p-6 mx-auto" style={{ maxWidth: 860 }}>
+        <h1 className="text-center font-bold text-xl mb-4" style={{ fontFamily: 'Times New Roman, serif' }}>{DEPT_TITLE[dept]}</h1>
+        <div className="flex justify-between text-sm mb-1" style={{ fontFamily: 'Times New Roman, serif' }}>
+          <span>Ngày đặt hàng: <b>{vn(date)}</b></span><span>Chi nhánh: <b>{branchName}</b></span>
+        </div>
+        {o.groups.length === 0 ? <p className="p-6 text-center text-gray-500">Chưa có mặt hàng nào được đặt trong phiếu này.</p> : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm" style={{ fontFamily: 'Times New Roman, serif', minWidth: 520 }}>
+              <thead><tr className="bg-gray-100">
+                <th className="border border-black px-1 py-0.5 w-10">STT</th><th className="border border-black px-1 py-0.5" style={{ width: 120 }}>MÃ HÀNG</th><th className="border border-black px-1 py-0.5">TÊN HÀNG</th>
+                {withSpec && <th className="border border-black px-1 py-0.5" style={{ width: 110 }}>QUY CÁCH</th>}
+                <th className="border border-black px-1 py-0.5" style={{ width: 60 }}>ĐVT</th><th className="border border-black px-1 py-0.5" style={{ width: 80 }}>CHU KỲ</th>
+                <th className="border border-black px-1 py-0.5" style={{ width: 70 }}>TỒN</th><th className="border border-black px-1 py-0.5" style={{ width: 80 }}>SỐ LƯỢNG ĐẶT</th>
+              </tr></thead>
+              <tbody>
+                {o.groups.map((g, gi) => (
+                  <React.Fragment key={gi}>
+                    <tr><td colSpan={withSpec ? 8 : 7} className="border border-black text-center font-bold py-0.5 bg-gray-50">{g.name.toUpperCase()}</td></tr>
+                    {g.items.map((it) => (
+                      <tr key={it.materialId}>
+                        <td className="border border-black text-center">{++stt}</td>
+                        <td className="border border-black px-1 text-xs">{it.code}</td>
+                        <td className="border border-black px-1 font-medium">{it.name}</td>
+                        {withSpec && <td className="border border-black px-1">{it.spec}</td>}
+                        <td className="border border-black text-center">{it.unit}</td>
+                        <td className="border border-black text-center text-xs font-bold" style={{ color: CYCLE_COLOR[it.cycle] }}>{CYCLE_LABEL[it.cycle]}</td>
+                        <td className="border border-black text-right px-1">{it.stockQty === '' ? '' : num(it.stockQty)}</td>
+                        <td className="border border-black text-right px-1 font-bold">{num(it.orderQty)}</td>
+                      </tr>
+                    ))}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {o.note ? <p className="mt-2 text-sm" style={{ fontFamily: 'Times New Roman, serif' }}>Ghi chú: {o.note}</p> : null}
+        <div className="flex justify-between mt-6 text-sm px-6 text-center" style={{ fontFamily: 'Times New Roman, serif' }}>
+          <div><div className="font-bold">Nhân viên đặt hàng</div><div className="mt-10">{o.staffName || ''}</div></div>
+          <div><div className="font-bold">Trưởng bộ phận</div><div className="mt-10"></div></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ===== Tổng hợp theo ngày =====
 function Summary({ branch, open }) {
   const [from, setFrom] = useState(addDays(todayVn(), -6));
@@ -218,7 +287,7 @@ function Summary({ branch, open }) {
       <div className="bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2">
         Từ <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="border rounded px-2 py-1" />
         đến <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="border rounded px-2 py-1" />
-        <span className="text-xs text-gray-600">Số lượng này tự hiện ở cột "Bếp/VH đặt" trong tab Kế hoạch mua, Sổ theo dõi đơn đặt hàng và Theo dõi giao hàng Bếp.</span>
+        <span className="text-xs text-gray-600">Bấm vào một phiếu để xem chi tiết các mặt hàng đã đặt. Số lượng này tự hiện ở cột "Bếp/VH đặt" trong tab Kế hoạch mua, Sổ theo dõi đơn đặt hàng và Theo dõi giao hàng Bếp.</span>
       </div>
       <div className="bg-white border rounded overflow-auto">
         <table className="w-full text-sm border-collapse">
@@ -258,9 +327,11 @@ export default function DeptOrders() {
   const [branchInfo, setBranchInfo] = useState(null);
   const [tab, setTab] = useState('kitchen');
   const [date, setDate] = useState(todayVn());
+  const [mode, setMode] = useState('edit');
+  const [flash, setFlash] = useState('');
   useEffect(() => { const t = router.query.tab; if (t && ['kitchen', 'ops', 'summary'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   useEffect(() => { if (branch) fetch(`/api/branches/${branch}`).then((r) => r.json()).then((d) => d.success && setBranchInfo(d.data)).catch(() => {}); }, [branch]);
-  const openOrder = (dept, d) => { setDate(d); setTab(dept); if (typeof window !== 'undefined') window.history.replaceState(null, '', `?branch=${branch}&tab=${dept}`); };
+  const openOrder = (dept, d) => { setDate(d); setTab(dept); setMode('view'); setFlash(''); if (typeof window !== 'undefined') window.history.replaceState(null, '', `?branch=${branch}&tab=${dept}`); };
   const titles = { kitchen: '📝 Phiếu đặt hàng Bếp', ops: '📝 Phiếu đặt hàng Vận hành', summary: '📋 Tổng hợp đặt hàng theo ngày' };
   return (
     <>
@@ -277,8 +348,11 @@ export default function DeptOrders() {
         <BranchNav branch={branch} active="orders" branchName={branchInfo?.branch_name} />
         <div className="p-2 sm:p-4 space-y-2" style={{ maxWidth: 1200, margin: '0 auto', overflowX: 'hidden' }}>
           <h2 className="no-print font-bold text-base text-gray-800">{titles[tab]}</h2>
-          {!branch ? <p>Chưa chọn chi nhánh.</p> : (tab === 'kitchen' || tab === 'ops') ? (
-            <OrderForm key={tab} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} goDate={setDate} />
+          {!branch ? <p>Chưa chọn chi nhánh.</p> : (tab === 'kitchen' || tab === 'ops') ? (mode === 'view' ? (
+            <OrderView key={`${tab}-${date}`} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} flash={flash} goDate={setDate} onEdit={() => { setMode('edit'); setFlash(''); }} onBack={() => { setMode('edit'); setFlash(''); setTab('summary'); window.history.replaceState(null, '', `?branch=${branch}&tab=summary`); }} />
+          ) : (
+            <OrderForm key={tab} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} goDate={setDate} onSaved={(m) => { setFlash(m); setMode('view'); window.scrollTo(0, 0); }} />
+          )
           ) : tab === 'summary' ? <Summary branch={branch} open={openOrder} /> : null}
         </div>
       </div>

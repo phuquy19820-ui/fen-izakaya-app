@@ -102,6 +102,23 @@ function register(app, pool) {
     return { dept, title: DEPTS[dept].title, date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', savedAt: o ? o.updated_at : null, groups: list };
   };
 
+  // Chi tiết phiếu đã lưu: chỉ các mã có số lượng đặt
+  const loadSaved = async (branchId, dept, date) => {
+    const o = (await pool.query('SELECT * FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0] || null;
+    const lines = o ? (await pool.query('SELECT * FROM dept_order_qty WHERE order_id = $1 AND COALESCE(order_qty, 0) > 0', [o.id])).rows : [];
+    const cyc = new Map((await pool.query('SELECT item_code, cycle FROM dept_item_cycle WHERE branch_id = $1', [branchId])).rows.map((r) => [r.item_code, r.cycle]));
+    const groups = new Map();
+    lines.forEach((l) => {
+      const g = l.group_name || NO_GROUP;
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push({ materialId: l.material_id, code: String(l.material_id).replace(/^CK:/, ''), name: l.name, spec: l.spec || '', unit: l.unit || '', cycle: cyc.get(l.material_id) || defaultCycle(g, l.name, dept),
+        stockQty: l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: Number(l.order_qty) });
+    });
+    const list = Array.from(groups.entries()).sort((a, b) => (a[0] === NO_GROUP) - (b[0] === NO_GROUP) || a[0].localeCompare(b[0], 'vi'))
+      .map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'vi')) }));
+    return { dept, title: DEPTS[dept].title, date, status: o ? o.status : 'new', note: o ? o.note : '', staffName: o ? o.staff_name || o.created_by : '', savedAt: o ? o.updated_at : null, itemCount: lines.length, groups: list };
+  };
+
   app.get('/api/dept-orders/summary/:branchId', wrap(async (req, res) => {
     const { branchId } = req.params;
     const from = isDate(req.query.from) ? req.query.from : new Date(Date.now() + 7 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10);
@@ -128,7 +145,7 @@ function register(app, pool) {
   app.get('/api/dept-orders/:branchId/:dept/:date', wrap(async (req, res) => {
     if (!okDept(req, res)) return;
     if (!isDate(req.params.date)) return res.status(400).json({ success: false, message: 'Ngày không hợp lệ' });
-    res.json({ success: true, data: await loadOrder(req.params.branchId, req.params.dept, req.params.date) });
+    res.json({ success: true, data: req.query.only === '1' ? await loadSaved(req.params.branchId, req.params.dept, req.params.date) : await loadOrder(req.params.branchId, req.params.dept, req.params.date) });
   }));
 
   // Ghi phiếu vào Sổ theo dõi đơn đặt hàng (purchase_orders) và Theo dõi giao hàng Bếp (kitchen_orders). Không còn mã nào được đặt thì gỡ khỏi các báo cáo.
