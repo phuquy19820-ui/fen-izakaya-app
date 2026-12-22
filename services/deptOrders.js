@@ -46,6 +46,7 @@ async function init(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_counter (
     branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, ym VARCHAR(7) NOT NULL, last_no INT NOT NULL, PRIMARY KEY (branch_id, dept, ym)
   )`);
+  await pool.query('ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS processed JSONB');
   await numberOldOrders(pool);
 }
 
@@ -74,6 +75,12 @@ async function numberOldOrders(pool) {
     }
     await client.query('COMMIT');
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+}
+
+// Chu kỳ của một dòng hàng trên đơn: theo thu mua đã đặt cho mã đó, chưa đặt thì theo gợi ý
+async function cycleResolver(db, branchId) {
+  const set = new Map((await db.query('SELECT item_code, cycle FROM dept_item_cycle WHERE branch_id = $1', [branchId])).rows.map((r) => [r.item_code, r.cycle]));
+  return (line, dept) => set.get(line.code) || defaultCycle(line.group, line.name, dept || 'kitchen');
 }
 
 // Tổng số lượng Bếp / Vận hành đã đặt theo NVL trong một khoảng ngày — dùng cho Kế hoạch mua
@@ -175,7 +182,16 @@ function register(app, pool) {
     const lines = (await pool.query(`SELECT l.material_id, l.name, l.unit, l.group_name, o.dept, SUM(l.order_qty) AS qty FROM dept_order_qty l JOIN dept_orders o ON o.id = l.order_id
       WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 AND COALESCE(l.order_qty, 0) > 0
       GROUP BY l.material_id, l.name, l.unit, l.group_name, o.dept ORDER BY l.group_name, l.name`, [branchId, from, to])).rows;
-    res.json({ success: true, data: { from, to, orders: orders.map((o) => ({ id: o.id, orderNo: o.order_no || '', dept: o.dept, date: o.d, status: o.status, staff: o.staff_name || o.created_by || '', items: Number(o.items) })),
+    const cycleOf = await cycleResolver(pool, branchId);
+    const marks = new Map((await pool.query('SELECT order_no, payload, processed FROM purchase_orders WHERE branch_id = $1 AND order_no = ANY($2) AND deleted_at IS NULL', [branchId, orders.map((o) => o.order_no)])).rows.map((r) => [r.order_no, r]));
+    const handled = (o) => {
+      const m = marks.get(o.order_no);
+      if (!m) return 'none';
+      const cycles = Array.from(new Set(((m.payload || {}).lines || []).map((l) => cycleOf(l, o.dept))));
+      const n = cycles.filter((c) => (m.processed || {})[c]).length;
+      return n === 0 ? 'none' : n === cycles.length ? 'all' : 'part';
+    };
+    res.json({ success: true, data: { from, to, orders: orders.map((o) => ({ handled: handled(o), id: o.id, orderNo: o.order_no || '', dept: o.dept, date: o.d, status: o.status, staff: o.staff_name || o.created_by || '', items: Number(o.items) })),
       items: lines.map((l) => ({ materialId: l.material_id || '', name: l.name, unit: l.unit || '', group: l.group_name || '', dept: l.dept, qty: Number(l.qty) })) } });
   }));
 
@@ -202,11 +218,19 @@ function register(app, pool) {
     const seq = mirrorSeq(dept, order.seq);
     const payload = { buyerCompany: '', supplierCode: '', supplierName: `${d.title} (nội bộ)`, note: '', cycleLabel: `${d.title} ngày ${vn(date)}`, showPrice: false, source: 'dept-order',
       lines: lines.map((l) => ({ code: l.materialId, name: l.name, group: l.group, unit: l.unit, qty: l.orderQty, price: 0 })) };
-    const exist = (await client.query('SELECT id FROM purchase_orders WHERE branch_id = $1 AND order_no = $2', [branchId, orderNo])).rows[0];
+    const exist = (await client.query('SELECT id, payload, processed FROM purchase_orders WHERE branch_id = $1 AND order_no = $2', [branchId, orderNo])).rows[0];
+    // Sửa phiếu: chu kỳ nào đổi số lượng thì bỏ dấu "đã xử lý" để thu mua xem lại
+    let processed = (exist && exist.processed) || null;
+    if (processed) {
+      const cycleOf = await cycleResolver(client, branchId);
+      const sig = (ls, c) => ls.filter((l) => cycleOf(l, dept) === c).map((l) => `${l.code}:${Number(l.qty)}`).sort().join('|');
+      const before = (exist.payload && exist.payload.lines) || [];
+      processed = Object.fromEntries(Object.entries(processed).filter(([c]) => sig(before, c) === sig(payload.lines, c)));
+    }
     if (lines.length === 0) {
       if (exist) await client.query('UPDATE purchase_orders SET deleted_at = NOW() WHERE id = $1', [exist.id]);
     } else if (exist) {
-      await client.query('UPDATE purchase_orders SET payload = $2, line_count = $3, supplier_name = $4, total_amount = 0, deleted_at = NULL, created_at = $5 WHERE id = $1', [exist.id, JSON.stringify(payload), lines.length, payload.supplierName, `${date} 09:00:00`]);
+      await client.query('UPDATE purchase_orders SET payload = $2, line_count = $3, supplier_name = $4, total_amount = 0, deleted_at = NULL, created_at = $5, processed = $6 WHERE id = $1', [exist.id, JSON.stringify(payload), lines.length, payload.supplierName, `${date} 09:00:00`, processed ? JSON.stringify(processed) : null]);
     } else {
       await client.query(`INSERT INTO purchase_orders (branch_id, order_year, order_month, seq, order_no, buyer_company, supplier_code, supplier_name, total_amount, line_count, payload, created_at)
         VALUES ($1,$2,$3,$4,$5,'','',$6,0,$7,$8,$9)`, [branchId, y, m, seq, orderNo, payload.supplierName, lines.length, JSON.stringify(payload), `${date} 09:00:00`]);
@@ -287,4 +311,4 @@ function register(app, pool) {
   }));
 }
 
-module.exports = { register, init, deptQtyByMaterial, DEPTS };
+module.exports = { register, init, deptQtyByMaterial, cycleResolver, DEPTS };

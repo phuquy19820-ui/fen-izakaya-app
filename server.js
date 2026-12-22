@@ -23,6 +23,7 @@ const crmService = require('./services/crmService');
 const crmRoutes = require('./services/crmRoutes');
 const kitchenOrders = require('./services/kitchenOrders');
 const deptOrders = require('./services/deptOrders');
+const { cycleResolver } = require('./services/deptOrders');
 const { itemGroupOf, materialGroupOf, warmGroupContext, cukcukGroupMap } = require('./services/itemGroup');
 const materialReports = require('./services/materialReports');
 const { buildCashflow } = require('./services/cashflowService');
@@ -209,6 +210,7 @@ async function initializeDatabase() {
         total_amount NUMERIC(18,2) DEFAULT 0, line_count INT DEFAULT 0, payload JSONB, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (branch_id, order_year, order_month, seq)
       )`);
+      migrations.push('ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS processed JSONB'); // thu mua đã xử lý, theo từng chu kỳ
       migrations.push(`CREATE TABLE IF NOT EXISTS unit_conversions (
         branch_id VARCHAR(50) NOT NULL, item_code VARCHAR(100) NOT NULL, item_name VARCHAR(255), base_unit VARCHAR(30),
         small_unit VARCHAR(30), large_unit VARCHAR(30), ratio NUMERIC(18,4) DEFAULT 1, source VARCHAR(10) DEFAULT 'DEFAULT',
@@ -2676,21 +2678,42 @@ app.get('/api/purchase-books/orders/:branchId', async (req, res) => {
   const to = dateOnly(req.query.to, '2999-12-31');
   try {
     const orders = (await pool.query(`
-      SELECT id, order_no, created_at, buyer_company, supplier_code, supplier_name, total_amount, line_count, payload
+      SELECT id, order_no, created_at, buyer_company, supplier_code, supplier_name, total_amount, line_count, payload, processed
       FROM purchase_orders
       WHERE branch_id = $1 AND deleted_at IS NULL AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $2 AND $3
       ORDER BY created_at DESC LIMIT 300`, [branchId, from, to])).rows;
+    const cycleOf = await cycleResolver(pool, branchId);
     const out = [];
     for (const o of orders) {
       const f = await orderFulfilment(pool, branchId, o);
+      const dept = /^VH-/.test(o.order_no) ? 'ops' : 'kitchen';
+      const lines = ((o.payload || {}).lines || []).map((l) => ({ code: l.code, name: l.name, unit: l.unit || '', qty: Number(l.qty) || 0, cycle: cycleOf(l, dept), item_group: materialGroupOf(l.code, l.name, l.group, branchId) }));
       out.push({
         id: o.id, order_no: o.order_no, created_at: o.created_at, buyer_company: o.buyer_company, supplier_name: o.supplier_name,
         total_amount: o.total_amount, line_count: o.line_count, cycle_label: (o.payload || {}).cycleLabel || '',
-        fulfil_pct: f.pct, status: f.status,
+        fulfil_pct: f.pct, status: f.status, lines, processed: o.processed || {},
         line_groups: ((o.payload || {}).lines || []).reduce((a, l) => { const g = materialGroupOf(l.code, l.name, l.group, branchId); a[g] = (a[g] || 0) + 1; return a; }, { food: 0, drink: 0, ccdc: 0 })
       });
     }
     return res.json({ success: true, data: { windowDays: RECEIVE_WINDOW_DAYS, orders: out } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Thu mua đánh dấu đã xử lý đơn: theo một chu kỳ (ngày / tuần / tháng) hoặc cả đơn
+app.post('/api/purchase-orders/:branchId/:id/processed', async (req, res) => {
+  const { branchId, id } = req.params;
+  const cycles = (Array.isArray(req.body.cycles) ? req.body.cycles : []).filter((c) => ['day', 'week', 'month'].includes(c));
+  if (cycles.length === 0) return res.status(400).json({ success: false, message: 'Thiếu chu kỳ' });
+  const mark = { by: (req.user && (req.user.fullName || req.user.username)) || '', at: new Date().toISOString() };
+  try {
+    const add = req.body.done ? Object.fromEntries(cycles.map((c) => [c, mark])) : {};
+    // một câu lệnh để hai người bấm cùng lúc không ghi đè nhau
+    const r = await pool.query(`UPDATE purchase_orders SET processed = (COALESCE(processed, '{}'::jsonb) - $3::text[]) || $4::jsonb
+      WHERE branch_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING processed`, [branchId, Number(id) || 0, cycles, JSON.stringify(add)]);
+    if (r.rows.length === 0) return res.status(404).json({ success: false, message: 'Không tìm thấy đơn' });
+    return res.json({ success: true, data: r.rows[0].processed });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

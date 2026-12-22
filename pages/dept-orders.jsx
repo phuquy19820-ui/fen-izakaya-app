@@ -375,17 +375,17 @@ function Summary({ branch, open }) {
       </div>
       <div className="bg-white border rounded overflow-auto">
         <table className="w-full text-sm border-collapse">
-          <thead className="bg-gray-100"><tr><th className="border px-2 py-1 text-left">Số phiếu</th><th className="border px-2 py-1 text-left">Ngày</th><th className="border px-2 py-1 text-left">Phiếu</th><th className="border px-2 py-1 text-left">Tình trạng</th><th className="border px-2 py-1 text-left">Nhân viên đặt</th><th className="border px-2 py-1 text-right">Số mặt hàng đặt</th>{mayDelete && <th className="border px-2 py-1 w-16">Xóa</th>}</tr></thead>
+          <thead className="bg-gray-100"><tr><th className="border px-2 py-1 text-left">Số phiếu</th><th className="border px-2 py-1 text-left">Ngày</th><th className="border px-2 py-1 text-left">Phiếu</th><th className="border px-2 py-1 text-left">Tình trạng</th><th className="border px-2 py-1 text-left">Nhân viên đặt</th><th className="border px-2 py-1 text-left">Thu mua</th><th className="border px-2 py-1 text-right">Số mặt hàng đặt</th>{mayDelete && <th className="border px-2 py-1 w-16">Xóa</th>}</tr></thead>
           <tbody>
             {(data ? data.orders : []).map((o) => (
               <tr key={o.id} className="hover:bg-blue-50 cursor-pointer" onClick={() => open(o.dept, o.date, o.id)}>
                 <td className="border px-2 py-1 font-bold whitespace-nowrap">{o.orderNo}</td><td className="border px-2 py-1">{vn(o.date)}</td><td className="border px-2 py-1">{DEPT_TITLE[o.dept]}</td>
                 <td className="border px-2 py-1"><b style={{ color: (STATUS[o.status] || STATUS.new)[1] }}>{(STATUS[o.status] || STATUS.new)[0]}</b></td>
-                <td className="border px-2 py-1">{o.staff}</td><td className="border px-2 py-1 text-right">{o.items}</td>
+                <td className="border px-2 py-1">{o.staff}</td><td className="border px-2 py-1 font-bold" style={{ color: o.handled === 'all' ? '#16a34a' : o.handled === 'part' ? '#b45309' : '#6b7280' }}>{o.handled === 'all' ? '✔ Đã xử lý' : o.handled === 'part' ? 'Xử lý một phần' : 'Chờ xử lý'}</td><td className="border px-2 py-1 text-right">{o.items}</td>
                 {mayDelete && <td className="border px-2 py-1 text-center" onClick={(e) => e.stopPropagation()}><button onClick={async () => { if (await delOrder(branch, o)) load(); }} className="bg-red-600 hover:bg-red-700 text-white px-2 rounded font-bold" title="Xóa phiếu">🗑</button></td>}
               </tr>
             ))}
-            {data && data.orders.length === 0 && <tr><td colSpan={mayDelete ? 7 : 6} className="p-4 text-center text-gray-500">Chưa có phiếu nào trong khoảng ngày này.</td></tr>}
+            {data && data.orders.length === 0 && <tr><td colSpan={mayDelete ? 8 : 7} className="p-4 text-center text-gray-500">Chưa có phiếu nào trong khoảng ngày này.</td></tr>}
           </tbody>
         </table>
       </div>

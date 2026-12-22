@@ -202,7 +202,15 @@ function BookTab({ lines: allLines, group }) {
 }
 
 // ---------- Tab 3: sổ theo dõi đơn đặt hàng (có xóa đơn / xóa dòng) ----------
-function OrdersTab({ branch, branchInfo, from, to, version, group }) {
+const CYCLE_NAME = { day: 'Ngày', week: 'Tuần', month: 'Tháng' };
+const CYCLE_BG = { day: '#16a34a', week: '#2563eb', month: '#b45309' };
+// Các chu kỳ có trong đơn (theo nhóm hàng đang xem): số mã và đã xử lý hay chưa
+const orderCycles = (o, group) => ['day', 'week', 'month'].map((c) => ({ c, n: (o.lines || []).filter((l) => l.cycle === c && inGroup(group, l.item_group)).length, mark: (o.processed || {})[c] })).filter((x) => x.n > 0);
+
+function OrdersTab({ branch, branchInfo, from, to, maxDate, version, group }) {
+  const [cycleF, setCycleF] = useState('');
+  const [doneF, setDoneF] = useState('');
+  const [showSum, setShowSum] = useState(false);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({});
@@ -216,7 +224,8 @@ function OrdersTab({ branch, branchInfo, from, to, version, group }) {
     try {
       const qs = new URLSearchParams();
       if (from) qs.set('from', from);
-      if (to) qs.set('to', to);
+      // chọn đến ngày cuối có dữ liệu mua hàng (hoặc sau đó) thì lấy cả các đơn đặt mới hơn
+      if (to && !(maxDate && to >= maxDate)) qs.set('to', to);
       const j = await (await fetch(`/api/purchase-books/orders/${branch}?${qs.toString()}`)).json();
       if (j.success) setData(j.data);
     } finally { setLoading(false); }
@@ -261,10 +270,42 @@ function OrdersTab({ branch, branchInfo, from, to, version, group }) {
     load();
   };
 
-  const orders = useMemo(() => (data ? data.orders : []).filter((o) => group === 'all' || ((o.line_groups || {})[group] || 0) > 0), [data, group]);
+  const orders = useMemo(() => (data ? data.orders : []).filter((o) => {
+    if (group !== 'all' && !((o.line_groups || {})[group] > 0)) return false;
+    const cs = orderCycles(o, group).filter((x) => !cycleF || x.c === cycleF);
+    if (cycleF && cs.length === 0) return false;
+    if (doneF === 'pending') return cs.some((x) => !x.mark);
+    if (doneF === 'done') return cs.length > 0 && cs.every((x) => x.mark);
+    return true;
+  }), [data, group, cycleF, doneF]);
+
+  const mark = async (o, cycles, done) => {
+    const j = await (await fetch(`/api/purchase-orders/${branch}/${o.id}/processed`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cycles, done }) })).json();
+    if (!j.success) { alert('❌ ' + j.message); return false; }
+    setData((d) => ({ ...d, orders: d.orders.map((x) => (x.id === o.id ? { ...x, processed: j.data } : x)) }));
+    return true;
+  };
   const columns = [
     { key: 'order_no', label: 'Số đơn', width: 100, type: 'text', render: (r) => <b className="text-blue-700">{r.order_no}</b> },
     { key: 'created', label: 'Ngày lập', width: 140, type: 'text', get: (r) => iso(r.created_at), render: (r) => new Date(r.created_at).toLocaleString('vi-VN') },
+    {
+      key: 'cycles', label: 'Chu kỳ · Thu mua xử lý', width: 250, filterable: false, noTitle: true, get: (r) => orderCycles(r, group).map((x) => CYCLE_NAME[x.c]).join(', '),
+      render: (r) => {
+        const cs = orderCycles(r, group);
+        const all = cs.length > 0 && cs.every((x) => x.mark);
+        return (
+          <div className="flex flex-wrap gap-1 items-center">
+            {cs.map((x) => (
+              <button key={x.c} onClick={() => mark(r, [x.c], !x.mark)} className="px-2 rounded font-bold border" style={{ height: 22, borderColor: CYCLE_BG[x.c], background: x.mark ? CYCLE_BG[x.c] : '#fff', color: x.mark ? '#fff' : CYCLE_BG[x.c] }}
+                title={x.mark ? `Đã xử lý: ${x.mark.by} · ${new Date(x.mark.at).toLocaleString('vi-VN')}. Bấm để bỏ đánh dấu` : `Hàng đặt theo ${CYCLE_NAME[x.c].toLowerCase()} chưa xử lý. Bấm khi đã xử lý`}>
+                {x.mark ? '✔ ' : ''}{CYCLE_NAME[x.c]} ({x.n})
+              </button>
+            ))}
+            {cs.length > 1 && !all && <button onClick={() => mark(r, cs.map((x) => x.c), true)} className="px-2 rounded font-bold bg-gray-700 text-white" style={{ height: 22 }} title="Đánh dấu đã xử lý tất cả chu kỳ của đơn">✔ Tất cả</button>}
+          </div>
+        );
+      }
+    },
     { key: 'supplier_name', label: 'Nhà cung cấp', width: 260, type: 'text', get: (r) => r.supplier_name || '' },
     { key: 'buyer_company', label: 'Công ty mua', width: 200, type: 'text' },
     { key: 'cycle_label', label: 'Nội dung', minWidth: 180, type: 'text', get: (r) => r.cycle_label || '' },
@@ -285,13 +326,61 @@ function OrdersTab({ branch, branchInfo, from, to, version, group }) {
   ];
   const visible = useMemo(() => sortRows(filterRows(orders, columns, filters), columns, sort),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, filters, sort, busy]);
+    [orders, filters, sort, busy, group]);
+
+  // Gộp các mã chưa xử lý (theo chu kỳ đang lọc) của những đơn đang hiển thị để đặt nhà cung cấp một lần
+  const pendingCycles = (o) => orderCycles(o, group).filter((x) => !x.mark && (!cycleF || x.c === cycleF)).map((x) => x.c);
+  const summary = (() => {
+    const m = new Map();
+    visible.forEach((o) => {
+      const cs = pendingCycles(o);
+      (o.lines || []).filter((l) => cs.includes(l.cycle) && inGroup(group, l.item_group)).forEach((l) => {
+        const k = `${l.code}|${l.unit}`;
+        const a = m.get(k) || { ...l, qty: 0, orders: [] };
+        a.qty += l.qty; if (!a.orders.includes(o.order_no)) a.orders.push(o.order_no);
+        m.set(k, a);
+      });
+    });
+    return Array.from(m.values()).sort((a, b) => a.cycle.localeCompare(b.cycle) || a.name.localeCompare(b.name, 'vi'));
+  })();
+  const markSummary = async () => {
+    const todo = visible.filter((o) => pendingCycles(o).length > 0);
+    if (!window.confirm(`Đánh dấu đã xử lý ${cycleF ? 'hàng chu kỳ ' + CYCLE_NAME[cycleF].toLowerCase() : 'tất cả hàng chờ'} của ${todo.length} đơn đang hiển thị?`)) return;
+    for (const o of todo) { if (!(await mark(o, pendingCycles(o), true))) return; }
+  };
 
   return (
     <div className="space-y-2">
       <p className="text-gray-500">Số đơn dạng 001/Tháng/Năm, về 001 khi sang tháng mới. "% đã nhận" tính các lần nhập hàng đồng bộ từ CUKCUK, từ ngày lập đơn đến {data ? data.windowDays : 10} ngày sau (đúng nhà cung cấp trên đơn). Lọc theo ngày lập đơn.</p>
+      <div className="bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2">
+        <b>Chu kỳ:</b>
+        <select value={cycleF} onChange={(e) => setCycleF(e.target.value)} className="border rounded px-2 py-1"><option value="">Tất cả</option><option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option></select>
+        <b>Thu mua:</b>
+        <select value={doneF} onChange={(e) => setDoneF(e.target.value)} className="border rounded px-2 py-1"><option value="">Tất cả</option><option value="pending">Chờ xử lý</option><option value="done">Đã xử lý</option></select>
+        <button onClick={() => setShowSum((v) => !v)} className="px-3 py-1 rounded font-bold border bg-blue-50 text-blue-800">🧮 {showSum ? 'Ẩn' : 'Gộp'} hàng chờ xử lý ({summary.length} mã)</button>
+        <span className="text-gray-500">Bấm vào ô Ngày / Tuần / Tháng trên từng đơn khi đã xử lý xong (tô màu = đã xử lý).</span>
+      </div>
+      {showSum && (
+        <div className="bg-white border rounded p-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <b>Tổng hợp hàng chờ xử lý {cycleF ? `· ${CYCLE_NAME[cycleF]}` : ''}</b>
+            {summary.length > 0 && <button onClick={markSummary} className="ml-auto px-3 py-1 rounded font-bold bg-green-600 text-white">✔ Đã đặt NCC — đánh dấu xử lý</button>}
+          </div>
+          <div className="overflow-auto" style={{ maxHeight: 360 }}>
+            <table className="w-full border-collapse text-xs">
+              <thead><tr className="bg-gray-100">{['Chu kỳ', 'Mã hàng', 'Tên hàng', 'ĐVT', 'Tổng đặt', 'Từ các đơn'].map((h) => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>
+              <tbody>
+                {summary.map((l) => (
+                  <tr key={`${l.code}|${l.unit}`}><td className="border px-2 py-1 font-bold" style={{ color: CYCLE_BG[l.cycle] }}>{CYCLE_NAME[l.cycle]}</td><td className="border px-2 py-1">{String(l.code).replace(/^CK:/, '')}</td><td className="border px-2 py-1">{l.name}</td><td className="border px-2 py-1">{l.unit}</td><td className="border px-2 py-1 text-right font-bold">{num(l.qty)}</td><td className="border px-2 py-1">{l.orders.join(', ')}</td></tr>
+                ))}
+                {summary.length === 0 && <tr><td colSpan={6} className="p-3 text-center text-gray-500">Không còn hàng nào chờ xử lý.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {loading ? <p className="p-4 text-gray-600">Đang tải…</p> : orders.length === 0 ? (
-        <p className="bg-white border rounded p-6 text-gray-600">Không có đơn nào trong khoảng ngày này. Vào Kế hoạch mua, bấm "Xuất đơn mua hàng" để tạo đơn.</p>
+        <p className="bg-white border rounded p-6 text-gray-600">Không có đơn nào khớp khoảng ngày / bộ lọc này. Vào Kế hoạch mua, bấm "Xuất đơn mua hàng" để tạo đơn.</p>
       ) : (
         <DataTable columns={columns} allRows={orders} rows={visible} rowKey={(r) => r.id} filters={filters} onFiltersChange={setFilters} sort={sort} onSortChange={setSort} maxHeight="calc(100vh - 380px)" />
       )}
@@ -702,7 +791,7 @@ export default function PurchaseBooks() {
           )}
           {tab === 'daily' ? (loading ? <p className="p-4 text-gray-600">Đang tải…</p> : <DailyTab lines={lines} stockItems={stockItems} group={group} />)
             : tab === 'book' ? (loading ? <p className="p-4 text-gray-600">Đang tải…</p> : <BookTab lines={lines} group={group} />)
-              : tab === 'orders' ? <OrdersTab branch={branch} branchInfo={branchInfo} from={applied.from} to={applied.to} version={version} group={group} />
+              : tab === 'orders' ? <OrdersTab branch={branch} branchInfo={branchInfo} from={applied.from} to={applied.to} maxDate={range && range.max_date ? iso(range.max_date) : ''} version={version} group={group} />
                 : tab === 'compare' ? <CompareTab branch={branch} suppliers={suppliers} from={applied.from} to={applied.to} version={version} group={group} />
                   : tab === 'price' ? <PriceCompareTab branch={branch} version={version} group={group} />
                     : <UnitsTab branch={branch} group={group} />}
