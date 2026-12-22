@@ -172,6 +172,13 @@ function register(app, pool) {
     const raw = ctx.data.list.find((c) => c.id === id);
     if (!raw || !crm.visibleTo(raw, ctx.scope)) return res.status(404).json({ success: false, message: 'Không tìm thấy khách hàng' });
     const b = req.body || {};
+    // Tài khoản không có quyền xóa: chỉ được sửa / bổ sung, không được xóa trắng thông tin đã có của khách
+    const canDel = req.user.role === 'admin' || (req.user.permissions || []).includes('delete');
+    if (!canDel) {
+      const blanked = EDITABLE.filter((k) => b[k] !== undefined && !String(b[k] === null ? '' : b[k]).trim() && String(raw[k] === null || raw[k] === undefined ? '' : raw[k]).trim());
+      if (blanked.length) return res.status(403).json({ success: false, code: 'NO_DELETE', message: 'Bạn chỉ được sửa hoặc bổ sung thông tin khách, không được xóa trắng thông tin đã có (' + blanked.join(', ') + '). Liên hệ quản trị viên nếu cần xóa.' });
+      if (Array.isArray(b.tags) && (raw.tags || []).some((t) => !b.tags.includes(t))) b.tags = Array.from(new Set([...(raw.tags || []), ...b.tags]));
+    }
     if (b.phone !== undefined) {
       let dg = String(b.phone || '').replace(/\D/g, '');
       if (dg.startsWith('84') && dg.length >= 11) dg = '0' + dg.slice(2);
