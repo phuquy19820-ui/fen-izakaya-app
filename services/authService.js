@@ -14,7 +14,11 @@ const MODULES = [
   { key: 'stock', label: 'Tồn kho' }, { key: 'books', label: 'Sổ mua hàng' }, { key: 'suppliers', label: 'Nhà cung cấp' },
   { key: 'payables', label: 'Công nợ NCC' }, { key: 'kitchen', label: 'Đặt hàng (Bếp / Vận hành)' }, { key: 'sync', label: 'Đồng bộ & ghép món' }, { key: 'crm', label: 'CRM Khách hàng' }
 ];
-const MODULE_KEYS = MODULES.map((m) => m.key);
+// Quyền xóa dữ liệu: không phải tab, cấp riêng cho từng tài khoản (Admin luôn có)
+const DELETE_KEY = 'delete';
+const MODULE_KEYS = [...MODULES.map((m) => m.key), DELETE_KEY];
+const isDeleteReq = (method, path) => method === 'DELETE'
+  || (method === 'POST' && /^\/api\/(branches\/purge-sync|payables\/opening\/reset|units\/reset)/.test(path));
 
 // API nào thuộc chức năng nào (chỉ cần có một trong các quyền liệt kê). Không có trong bảng = chỉ Admin.
 const RULES = [
@@ -171,6 +175,9 @@ function middleware(pool) {
       return res.status(401).json({ success: false, code: 'UNAUTHENTICATED', message: 'Bạn cần đăng nhập' });
     }
     if (url.startsWith('/api/auth/') && url !== '/api/auth/sync-token') return next();
+    if (req.user.role !== 'admin' && !req.user.sync && isDeleteReq(req.method, url) && !(req.user.permissions || []).includes(DELETE_KEY)) {
+      return res.status(403).json({ success: false, code: 'NO_DELETE', message: 'Tài khoản của bạn không có quyền xóa dữ liệu. Liên hệ quản trị viên để được cấp quyền.' });
+    }
     if (!allowedFor(req.user, req.method, url)) {
       return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'Tài khoản của bạn không có quyền dùng chức năng này' });
     }

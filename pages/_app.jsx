@@ -31,6 +31,9 @@ function MyApp({ Component, pageProps }) {
     window.fetch = async (...args) => {
       const r = await orig(...args);
       const url = typeof args[0] === 'string' ? args[0] : '';
+      if (r.status === 403 && url.startsWith('/api/')) {
+        r.clone().json().then((j) => { if (j && j.code === 'NO_DELETE') window.alert('🚫 ' + j.message); }).catch(() => {});
+      }
       if (r.status === 401 && url.startsWith('/api/') && !url.startsWith('/api/auth/') && !url.startsWith('/api/card/')) {
         setState({ loading: false, user: null });
       }

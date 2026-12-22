@@ -12,8 +12,9 @@ export const MODULES = [
   { key: 'crm', label: 'CRM Khách hàng', icon: '👥', paths: ['/crm'] }
 ];
 
+export const canDelete = (user) => !!user && (user.role === 'admin' || (user.permissions || []).includes('delete'));
 export const canUse = (user, key) => !!user && (user.role === 'admin' || (user.permissions || []).includes(key));
-export const hasBranchModules = (user) => !!user && (user.role === 'admin' || (user.permissions || []).some((p) => p !== 'crm'));
+export const hasBranchModules = (user) => !!user && (user.role === 'admin' || (user.permissions || []).some((p) => p !== 'crm' && p !== 'delete'));
 
 // Trang nào cần chức năng nào (null = trang chung: danh sách chi nhánh)
 export function moduleForPath(path) {

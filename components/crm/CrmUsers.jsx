@@ -19,7 +19,7 @@ export default function CrmUsers({ meta }) {
         <Table rows={rows} rowKey={(r) => r.id} onRow={(r) => setEdit(r)} cols={[
           { label: 'Tên đăng nhập', render: (r) => <b>{r.username}</b> }, { label: 'Họ tên', render: (r) => r.full_name },
           { label: 'Vai trò', render: (r) => <Badge color={r.role === 'admin' ? '#dc2626' : r.role === 'manager' ? '#d97706' : '#0ea5e9'}>{ROLE[r.role]}</Badge> },
-          { label: 'Chức năng được dùng', render: (r) => (r.role === 'admin' ? 'Tất cả' : (r.permissions || ['crm']).map((k) => (MODULES.find((m) => m.key === k) || {}).label || k).join(', ') || <span className="text-red-500">Chưa cấp</span>) },
+          { label: 'Chức năng được dùng', render: (r) => (r.role === 'admin' ? 'Tất cả' : (r.permissions || ['crm']).map((k) => k === 'delete' ? 'Được xóa' : (MODULES.find((m) => m.key === k) || {}).label || k).join(', ') || <span className="text-red-500">Chưa cấp</span>) },
           { label: 'Chi nhánh được xem', render: (r) => (r.role === 'admin' ? 'Tất cả' : (r.branch_ids || []).map(branchName).join(', ') || <span className="text-red-500">Chưa gán</span>) },
           { label: 'Trạng thái', render: (r) => (r.active ? <Badge color="#16a34a">Hoạt động</Badge> : <Badge color="#64748b">Đã khóa</Badge>) },
           { label: 'Đăng nhập gần nhất', render: (r) => <span className="text-xs text-gray-500">{r.last_login ? fmtDateTime(r.last_login) : 'Chưa đăng nhập'}</span> }
@@ -68,7 +68,8 @@ function UserForm({ user, meta, onClose, onDone }) {
             <div className="grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-1.5 border rounded-lg p-3 bg-gray-50">
               {MODULES.map((m) => <label key={m.key} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={v.permissions.includes(m.key)} onChange={() => togglePerm(m.key)} /> {m.icon} {m.label}</label>)}
             </div>
-            <div className="flex gap-3 text-xs mt-1"><button type="button" onClick={() => setV({ ...v, permissions: MODULES.map((m) => m.key) })} className="text-blue-700 font-bold">Chọn tất cả</button><button type="button" onClick={() => setV({ ...v, permissions: ['crm'] })} className="text-gray-600 font-bold">Chỉ CRM</button><button type="button" onClick={() => setV({ ...v, permissions: [] })} className="text-red-600 font-bold">Bỏ hết</button></div>
+            <label className="flex items-center gap-1.5 text-sm mt-2 p-2 rounded-lg border border-red-200 bg-red-50"><input type="checkbox" checked={v.permissions.includes('delete')} onChange={() => togglePerm('delete')} /> 🗑 <b className="text-red-700">Được xóa dữ liệu</b> <span className="text-xs text-gray-600">(xóa đơn hàng, nhà cung cấp, mã hàng, khách hàng, ghi nhận CRM…). Không tick = chỉ xem / thêm / sửa, không xóa được.</span></label>
+            <div className="flex gap-3 text-xs mt-1"><button type="button" onClick={() => setV({ ...v, permissions: [...MODULES.map((m) => m.key), 'delete'] })} className="text-blue-700 font-bold">Chọn tất cả</button><button type="button" onClick={() => setV({ ...v, permissions: ['crm'] })} className="text-gray-600 font-bold">Chỉ CRM</button><button type="button" onClick={() => setV({ ...v, permissions: [] })} className="text-red-600 font-bold">Bỏ hết</button></div>
             <div className="text-xs text-gray-500 mt-0.5">Người dùng chỉ thấy các tab được tick và chỉ dùng dữ liệu của chi nhánh được gán bên dưới.</div>
           </Field>
         )}
