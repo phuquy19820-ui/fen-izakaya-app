@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import BranchNav from '../components/BranchNav';
+import { useAuth } from '../components/AuthContext';
+import { canDelete } from '../components/permissions';
 
 const DEPT_TITLE = { kitchen: 'ĐƠN ĐẶT HÀNG BẾP', ops: 'ĐƠN ĐẶT HÀNG VẬN HÀNH' };
 const STATUS = { new: ['Chưa lập phiếu', '#6b7280'], saved: ['Đã lưu', '#16a34a'] };
@@ -203,6 +205,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, onSaved }) {
 
 // ===== Trang kết quả sau khi lưu / chi tiết một phiếu: chỉ hiện các mã có số lượng đặt =====
 function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDate }) {
+  const { user } = useAuth();
   const [o, setO] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => { setO(null); setErr(''); call(`/api/dept-orders/${branch}/${dept}/${date}?only=1`).then((j) => (j.success ? setO(j.data) : setErr(j.message))).catch((e) => setErr(e.message)); }, [branch, dept, date]);
@@ -221,6 +224,7 @@ function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDa
         <div className="ml-auto flex flex-wrap gap-2">
           <button onClick={onEdit} className="px-3 py-1.5 rounded font-bold border bg-white">✏️ Sửa phiếu</button>
           <button onClick={() => window.print()} className="px-3 py-1.5 rounded font-bold border bg-white">🖨 In</button>
+          {canDelete(user) && o.status === 'saved' && <button onClick={async () => { if (await delOrder(branch, dept, date)) onBack(); }} className="px-3 py-1.5 rounded font-bold bg-red-600 text-white">🗑 Xóa phiếu</button>}
           <button onClick={onBack} className="px-3 py-1.5 rounded font-bold bg-blue-600 text-white">📋 Danh sách phiếu theo ngày</button>
         </div>
       </div>
@@ -271,7 +275,16 @@ function OrderView({ branch, branchName, dept, date, flash, onEdit, onBack, goDa
 }
 
 // ===== Tổng hợp theo ngày =====
+const delOrder = async (branch, dept, date) => {
+  if (!window.confirm(`Xóa ${DEPT_TITLE[dept]} ngày ${vn(date)}?\nCác dòng đơn tương ứng trong Sổ theo dõi đơn đặt hàng và Theo dõi giao hàng Bếp cũng bị xóa. Không thể hoàn tác.`)) return false;
+  const j = await call(`/api/dept-orders/${branch}/${dept}/${date}`, { method: 'DELETE' });
+  if (!j.success) { if (j.code !== 'NO_DELETE') window.alert('❌ ' + j.message); return false; }
+  return true;
+};
+
 function Summary({ branch, open }) {
+  const { user } = useAuth();
+  const mayDelete = canDelete(user);
   const [from, setFrom] = useState(addDays(todayVn(), -6));
   const [to, setTo] = useState(todayVn());
   const [data, setData] = useState(null);
@@ -291,16 +304,17 @@ function Summary({ branch, open }) {
       </div>
       <div className="bg-white border rounded overflow-auto">
         <table className="w-full text-sm border-collapse">
-          <thead className="bg-gray-100"><tr><th className="border px-2 py-1 text-left">Ngày</th><th className="border px-2 py-1 text-left">Phiếu</th><th className="border px-2 py-1 text-left">Tình trạng</th><th className="border px-2 py-1 text-left">Nhân viên đặt</th><th className="border px-2 py-1 text-right">Số mặt hàng đặt</th></tr></thead>
+          <thead className="bg-gray-100"><tr><th className="border px-2 py-1 text-left">Ngày</th><th className="border px-2 py-1 text-left">Phiếu</th><th className="border px-2 py-1 text-left">Tình trạng</th><th className="border px-2 py-1 text-left">Nhân viên đặt</th><th className="border px-2 py-1 text-right">Số mặt hàng đặt</th>{mayDelete && <th className="border px-2 py-1 w-16">Xóa</th>}</tr></thead>
           <tbody>
             {(data ? data.orders : []).map((o) => (
               <tr key={o.id} className="hover:bg-blue-50 cursor-pointer" onClick={() => open(o.dept, o.date)}>
                 <td className="border px-2 py-1">{vn(o.date)}</td><td className="border px-2 py-1">{DEPT_TITLE[o.dept]}</td>
                 <td className="border px-2 py-1"><b style={{ color: (STATUS[o.status] || STATUS.new)[1] }}>{(STATUS[o.status] || STATUS.new)[0]}</b></td>
                 <td className="border px-2 py-1">{o.staff}</td><td className="border px-2 py-1 text-right">{o.items}</td>
+                {mayDelete && <td className="border px-2 py-1 text-center" onClick={(e) => e.stopPropagation()}><button onClick={async () => { if (await delOrder(branch, o.dept, o.date)) load(); }} className="bg-red-600 hover:bg-red-700 text-white px-2 rounded font-bold" title="Xóa phiếu">🗑</button></td>}
               </tr>
             ))}
-            {data && data.orders.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-gray-500">Chưa có phiếu nào trong khoảng ngày này.</td></tr>}
+            {data && data.orders.length === 0 && <tr><td colSpan={mayDelete ? 6 : 5} className="p-4 text-center text-gray-500">Chưa có phiếu nào trong khoảng ngày này.</td></tr>}
           </tbody>
         </table>
       </div>

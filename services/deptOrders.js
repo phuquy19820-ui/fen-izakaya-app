@@ -209,6 +209,24 @@ function register(app, pool) {
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
     res.json({ success: true, message: lines.length ? `Đã lưu ${lines.length} mặt hàng có số lượng đặt — đã cộng vào Sổ theo dõi đơn đặt hàng, Nhập thực tế so với đơn đặt hàng, Theo dõi giao hàng Bếp và Kế hoạch mua` : 'Phiếu không có mặt hàng nào được đặt — đã gỡ phiếu của ngày này khỏi các báo cáo', data: await loadOrder(branchId, dept, date) });
   }));
+
+  // Xóa cả phiếu (kèm dòng đơn trong Sổ theo dõi đơn đặt hàng / Theo dõi giao hàng Bếp). Quyền xóa kiểm tra ở middleware (admin hoặc tài khoản được cấp "Được xóa dữ liệu")
+  app.delete('/api/dept-orders/:branchId/:dept/:date', wrap(async (req, res) => {
+    if (!okDept(req, res)) return;
+    const { branchId, dept, date } = req.params;
+    if (!isDate(date)) return res.status(400).json({ success: false, message: 'Ngày không hợp lệ' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const o = (await client.query('SELECT id FROM dept_orders WHERE branch_id = $1 AND dept = $2 AND order_date = $3', [branchId, dept, date])).rows[0];
+      if (!o) { await client.query('ROLLBACK'); return res.status(404).json({ success: false, message: 'Không tìm thấy phiếu' }); }
+      await client.query('DELETE FROM dept_order_qty WHERE order_id = $1', [o.id]);
+      await client.query('DELETE FROM dept_orders WHERE id = $1', [o.id]);
+      await mirror(client, branchId, dept, date, [], (req.user && req.user.fullName) || '');
+      await client.query('COMMIT');
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+    res.json({ success: true, message: 'Đã xóa phiếu đặt hàng và các dòng tương ứng trong báo cáo đặt hàng' });
+  }));
 }
 
 module.exports = { register, init, deptQtyByMaterial, DEPTS };
