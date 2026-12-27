@@ -9,13 +9,12 @@ export const NAV_ITEMS = [
     { label: 'Kế hoạch mua hàng', href: '/purchase-plan' },
     { label: 'Tổng hợp danh sách sản phẩm 3 Chi nhánh', href: '/catalog-summary' },
     { label: 'Báo cáo tiêu hao NVL theo định lượng', href: '/material-usage' },
-    { label: 'Xuất – nhập – tồn NVL / hàng hóa / CCDC', href: '/material-stock' }
-  ] },
-  { key: 'orders', perm: 'kitchen', href: '/dept-orders', label: '📝 Đặt hàng', children: [
-    { label: 'Phiếu đặt hàng Bếp', href: '/dept-orders', tab: 'kitchen' },
-    { label: 'Phiếu đặt hàng Vận hành', href: '/dept-orders', tab: 'ops' },
-    { label: 'Tổng hợp đặt hàng theo ngày', href: '/dept-orders', tab: 'summary' },
-    { label: 'Theo dõi giao hàng Bếp (so với đơn)', href: '/kitchen-orders' }
+    { label: 'Xuất – nhập – tồn NVL / hàng hóa / CCDC', href: '/material-stock' },
+    // Đặt hàng: dùng quyền 'kitchen' riêng
+    { label: '📝 Phiếu đặt hàng Bếp', href: '/dept-orders', tab: 'kitchen', perm: 'kitchen' },
+    { label: '📝 Phiếu đặt hàng Vận hành', href: '/dept-orders', tab: 'ops', perm: 'kitchen' },
+    { label: 'Tổng hợp đặt hàng theo ngày', href: '/dept-orders', tab: 'summary', perm: 'kitchen' },
+    { label: 'Theo dõi giao hàng Bếp (so với đơn)', href: '/kitchen-orders', perm: 'kitchen' }
   ] },
   { key: 'sales', href: '/sales-report', label: '💰 Doanh thu theo món', children: [
     { label: 'Theo món', href: '/sales-report', tab: 'dish' },
@@ -62,12 +61,15 @@ export default function BranchNav({ branch, active, branchName }) {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
-  const childActive = (c, it) => cur.path === c.href && (c.tab ? cur.tab === c.tab || (!cur.tab && c === it.children[0]) : true);
+  const childActive = (c, it) => cur.path === c.href && (c.tab ? cur.tab === c.tab || (!cur.tab && c === it.children.find((x) => x.href === c.href)) : true);
+  // Mục con dùng quyền riêng (nếu có) hoặc quyền của menu; menu hiện khi còn ít nhất một mục con được phép
+  const items = NAV_ITEMS.map((it) => (it.children ? { ...it, children: it.children.filter((c) => canUse(user, c.perm || it.perm || it.key)) } : it))
+    .filter((it) => (it.children ? it.children.length > 0 : canUse(user, it.perm || it.key)));
   return (
     <nav ref={ref} className="bg-white border-b px-3 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-sm relative z-30">
       <a href="/" className="text-gray-500 hover:text-blue-700 mr-2">← Chi nhánh{branchName ? `: ${branchName}` : ''}</a>
-      {NAV_ITEMS.filter((it) => canUse(user, it.perm || it.key)).map((it) => {
-        const on = active === it.key;
+      {items.map((it) => {
+        const on = (active === 'orders' ? 'plan' : active) === it.key; // các trang đặt hàng thuộc menu Kế hoạch mua
         const cls = `px-3 py-1.5 rounded font-bold ${on ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`;
         if (!it.children) return <a key={it.key} href={hrefOf(it, branch)} className={cls}>{it.label}</a>;
         return (
