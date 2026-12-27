@@ -57,6 +57,7 @@ auth.registerRoutes(app, pool);
 crmRoutes.register(app, pool);
 kitchenOrders.register(app, pool);
 deptOrders.register(app, pool);
+require('./services/catalogSummary').register(app, pool);
 
 // Initialize database schema
 async function initializeDatabase() {

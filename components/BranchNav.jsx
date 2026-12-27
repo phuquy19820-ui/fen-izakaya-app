@@ -7,6 +7,7 @@ import { canUse } from './permissions';
 export const NAV_ITEMS = [
   { key: 'plan', href: '/purchase-plan', label: '📊 Kế hoạch mua', children: [
     { label: 'Kế hoạch mua hàng', href: '/purchase-plan' },
+    { label: 'Tổng hợp danh sách sản phẩm 3 Chi nhánh', href: '/catalog-summary' },
     { label: 'Báo cáo tiêu hao NVL theo định lượng', href: '/material-usage' },
     { label: 'Xuất – nhập – tồn NVL / hàng hóa / CCDC', href: '/material-stock' }
   ] },
