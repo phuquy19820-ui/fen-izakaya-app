@@ -21,7 +21,7 @@ function register(app, pool) {
         SELECT to_char(b.purchase_date, 'YYYY-MM-DD') AS date, b.ref_no, b.supplier_name, b.item_code, b.item_name, b.qty_small, b.unit_small, b.qty_large, b.unit, b.amount, b.price, m.median
         FROM base b JOIN med m ON m.item_code = b.item_code
         WHERE b.price > 0 AND (b.price >= m.median * $5 OR b.price <= m.median / $5) AND b.purchase_date BETWEEN $2 AND $3
-        ORDER BY b.purchase_date DESC, b.ref_no LIMIT 500`, [req.params.branchId, from, to, MIN_HISTORY, PRICE_FACTOR])).rows;
+        ORDER BY b.purchase_date DESC, b.ref_no LIMIT 5000`, [req.params.branchId, from, to, MIN_HISTORY, PRICE_FACTOR])).rows;
       res.json({ success: true, data: { factor: PRICE_FACTOR, rows: rows.map((r) => ({ date: r.date, refNo: r.ref_no || '', supplier: r.supplier_name || '', code: r.item_code, name: r.item_name, qty: Number(r.qty_small), unitSmall: r.unit_small || '', unit: r.unit || '', amount: Number(r.amount), price: Number(r.price), median: Number(r.median) })) } });
     } catch (e) {
       console.error('Price alerts error:', e);
