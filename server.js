@@ -58,6 +58,8 @@ crmRoutes.register(app, pool);
 kitchenOrders.register(app, pool);
 deptOrders.register(app, pool);
 require('./services/catalogSummary').register(app, pool);
+const priceAlerts = require('./services/priceAlerts');
+priceAlerts.register(app, pool);
 
 // Initialize database schema
 async function initializeDatabase() {
@@ -2543,14 +2545,16 @@ app.get('/api/purchase-books/lines/:branchId', async (req, res) => {
         WHERE p.branch_id = $1),
       stats AS (
         SELECT item_code, COUNT(*) AS n, SUM(amount) / NULLIF(SUM(qty / ratio), 0) AS avg_large,
-               MIN(unit_price * ratio) AS min_large, MAX(unit_price * ratio) AS max_large
+               MIN(unit_price * ratio) AS min_large, MAX(unit_price * ratio) AS max_large,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY unit_price * ratio) FILTER (WHERE unit_price > 0) AS median_large,
+               COUNT(*) FILTER (WHERE unit_price > 0) AS n_priced
         FROM base GROUP BY item_code)
       SELECT b.purchase_date AS date, b.ref_no, b.supplier_code, b.supplier_name, b.item_code, b.item_name,
              b.small_unit, b.large_unit, b.ratio,
              b.qty AS qty_small, b.qty / b.ratio AS qty_large,
              b.unit_price AS price_small, b.unit_price * b.ratio AS price_large, b.amount, COALESCE(b.vat_rate, 0) AS vat_rate, COALESCE(b.vat_amount, 0) AS vat_amount,
              CASE WHEN COALESCE(b.total_amount, 0) > 0 THEN b.total_amount ELSE b.amount END AS total_amount,
-             s.n AS history_count, s.avg_large, s.min_large, s.max_large,
+             s.n AS history_count, s.avg_large, s.min_large, s.max_large, s.median_large, s.n_priced,
              CASE WHEN s.n > 1 AND s.avg_large > 0 THEN (b.unit_price * b.ratio - s.avg_large) / s.avg_large * 100 END AS deviation_pct,
              m.material_id,
              (SELECT sd.category_name FROM cukcuk_stock_daily sd WHERE sd.branch_id = b.branch_id AND sd.item_code = b.item_code AND COALESCE(sd.category_name, '') <> '' ORDER BY sd.stock_date DESC LIMIT 1) AS category_name
@@ -2560,7 +2564,7 @@ app.get('/api/purchase-books/lines/:branchId', async (req, res) => {
       WHERE b.purchase_date BETWEEN $2 AND $3
       ORDER BY b.purchase_date DESC, b.supplier_name, b.item_name`, [branchId, from, to])).rows;
     const range = (await pool.query('SELECT MIN(purchase_date) AS min_date, MAX(purchase_date) AS max_date FROM supplier_purchases WHERE branch_id = $1', [branchId])).rows[0];
-    rows.forEach((r) => { r.item_group = itemGroupOf(r.item_code, r.item_name, r.category_name); r.group_name = r.category_name || 'Chưa có nhóm'; });
+    rows.forEach((r) => { r.item_group = itemGroupOf(r.item_code, r.item_name, r.category_name); r.group_name = r.category_name || 'Chưa có nhóm'; r.suspect = priceAlerts.isSuspect(Number(r.price_large), Number(r.median_large), r.n_priced); });
     // toàn bộ NVL/hàng hóa trong tồn kho CUKCUK (kể cả hàng không mua trong kỳ) để hiện đủ danh mục
     const stockItems = (await pool.query(`
       SELECT s.item_code, s.item_name, s.category_name, COALESCE(c.large_unit, s.unit_name) AS large_unit, s.unit_name AS small_unit

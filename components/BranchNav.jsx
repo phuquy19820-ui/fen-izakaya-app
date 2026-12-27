@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { canUse } from './permissions';
+import PriceAlerts from './PriceAlerts';
 
 // Menu chính: mục có `children` là danh sách xổ xuống gom các tab báo cáo của mục đó.
 // Trang đích đọc tham số ?tab=... để mở đúng tab.
@@ -87,6 +88,7 @@ export default function BranchNav({ branch, active, branchName }) {
           </div>
         );
       })}
+      <PriceAlerts branch={branch} />
     </nav>
   );
 }

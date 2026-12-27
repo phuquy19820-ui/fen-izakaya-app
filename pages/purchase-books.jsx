@@ -497,6 +497,7 @@ function PriceCompareTab({ branch, version, group }) {
   const [picked, setPicked] = useState([]);
   const [supplier, setSupplier] = useState('');
   const [showPct, setShowPct] = useState(true);
+  const [skipSuspect, setSkipSuspect] = useState(true); // loại giá nghi nhập sai / khác quy cách
   const [filters, setFilters] = useState({});
   const [sort, setSort] = useState(null);
 
@@ -539,7 +540,7 @@ function PriceCompareTab({ branch, version, group }) {
         pk = mode === 'day' ? d : mode === 'week' ? mondayOf(d) : d.slice(0, 7);
       }
       const qty = Number(l.qty_large) || 0;
-      if (qty <= 0) return;
+      if (qty <= 0 || (skipSuspect && l.suspect)) return;
       pset.add(pk);
       const key = l.item_code + '|' + l.large_unit;
       const cur = map.get(key) || { key, name: l.item_name, unit: l.large_unit, cells: {}, amount: 0, qty: 0, min: Infinity, max: 0 };
@@ -561,7 +562,7 @@ function PriceCompareTab({ branch, version, group }) {
       return { ...r, prices, avg: r.qty ? r.amount / r.qty : 0, min: r.min === Infinity ? 0 : r.min, change };
     });
     return { rows, periods };
-  }, [all, mode, from, to, picked, supplier]);
+  }, [all, mode, from, to, picked, supplier, skipSuspect]);
 
   const columns = [
     { key: 'name', label: 'Nguyên vật liệu', width: 260, type: 'text', render: (r) => <span className="font-medium">{r.name}</span> },
@@ -635,6 +636,7 @@ function PriceCompareTab({ branch, version, group }) {
           </select>
         </div>
         <label className="flex items-center gap-1 font-semibold"><input type="checkbox" checked={showPct} onChange={(e) => setShowPct(e.target.checked)} /> Hiện % so với kỳ trước</label>
+        <label className="flex items-center gap-1 text-red-700 font-semibold" title="Không tính các lần mua có đơn giá cao/thấp bất thường (xem cảnh báo phía trên)"><input type="checkbox" checked={skipSuspect} onChange={(e) => setSkipSuspect(e.target.checked)} /> Loại giá nghi sai / khác quy cách ({all.filter((l) => l.suspect).length} dòng)</label>
         <button onClick={exportCsv} className="ml-auto bg-gray-700 hover:bg-gray-800 text-white px-3 py-1.5 rounded font-bold">⬇ Xuất CSV</button>
       </div>
       {mode === 'months' && (

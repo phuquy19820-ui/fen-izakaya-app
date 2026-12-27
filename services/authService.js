@@ -27,6 +27,7 @@ const RULES = [
   [/^\/api\/branches(\/[^/]+)?$/, ['*'], 'GET'],
   [/^\/api\/purchase-plans/, ['plan']],
   [/^\/api\/catalog-summary/, ['plan']],
+  [/^\/api\/price-alerts/, ['books', 'suppliers', 'payables', 'plan']],
   [/^\/api\/(materials|dishes|material-list)/, ['plan', 'sync']],
   [/^\/api\/bom\/upload/, ['sync']],
   [/^\/api\/beverage/, ['plan']],
