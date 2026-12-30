@@ -2,15 +2,12 @@
 // Mỗi đơn NCC ghi lại đã lấy bao nhiêu từ từng phiếu (supplier_order_sources) nên không đặt trùng; xóa đơn NCC thì số lượng được trả về "cần đặt".
 const { cycleResolver } = require('./deptOrders');
 const { isSuspect } = require('./priceAlerts');
+const branchCode = require('./branchCode');
 
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const s = (v, max) => String(v == null ? '' : v).trim().substring(0, max);
 const round = (n) => Math.round(n * 10000) / 10000;
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-
-// Mã chi nhánh trong số đơn (NCC-HN-1/12-2026) để phân biệt đơn giữa các chi nhánh
-const BRANCH_CODE = { CN_HANOI: 'HN', '91PVC': 'PVC', '110TDX': 'TDX' };
-const branchCode = (id) => BRANCH_CODE[id] || String(id).replace(/[^A-Za-z0-9]/g, '').substring(0, 8).toUpperCase();
 
 async function init(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS supplier_orders (

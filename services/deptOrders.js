@@ -4,6 +4,7 @@
 //   - Theo dõi giao hàng Bếp (bảng kitchen_orders: đặt - dự kiến dùng - thực mua),
 //   - cột "Bếp/VH đặt" trong Kế hoạch mua.
 
+const branchCode = require('./branchCode');
 const { cukcukGroupMap, warmGroupContext, materialGroupOf, itemGroupOf, NO_GROUP } = require('./itemGroup');
 
 const DEPTS = { kitchen: { title: 'Đơn đặt hàng Bếp', short: 'BEP', idx: 0, groups: ['food'] }, ops: { title: 'Đơn đặt hàng Vận hành', short: 'VH', idx: 1, groups: ['drink', 'ccdc'] } };
@@ -49,13 +50,30 @@ async function init(pool) {
   await pool.query('ALTER TABLE dept_order_qty ADD COLUMN IF NOT EXISTS note VARCHAR(300)');
   await pool.query('ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS processed JSONB');
   await numberOldOrders(pool);
+  await addBranchCode(pool);
+}
+
+// Phiếu đã cấp số trước khi có mã chi nhánh: chèn mã vào (giữ nguyên số thứ tự), đổi cả trên các báo cáo
+async function addBranchCode(pool) {
+  for (const t of ['dept_orders', 'purchase_orders', 'kitchen_orders']) await pool.query(`ALTER TABLE ${t} ALTER COLUMN order_no TYPE VARCHAR(40)`);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const rows = (await client.query("SELECT id, branch_id, order_no FROM dept_orders WHERE order_no ~ '^(BEP|VH)-[0-9]+/' ORDER BY id FOR UPDATE")).rows;
+    for (const o of rows) {
+      const next = o.order_no.replace('-', `-${branchCode(o.branch_id)}-`);
+      await client.query('UPDATE dept_orders SET order_no = $2 WHERE id = $1', [o.id, next]);
+      for (const t of ['purchase_orders', 'kitchen_orders']) await client.query(`UPDATE ${t} SET order_no = $3 WHERE branch_id = $1 AND order_no = $2`, [o.branch_id, o.order_no, next]);
+    }
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
 }
 
 async function nextNumber(client, branchId, dept, date) {
   const ym = date.substring(0, 7);
   const n = (await client.query(`INSERT INTO dept_order_counter (branch_id, dept, ym, last_no) VALUES ($1,$2,$3,1)
     ON CONFLICT (branch_id, dept, ym) DO UPDATE SET last_no = dept_order_counter.last_no + 1 RETURNING last_no`, [branchId, dept, ym])).rows[0].last_no;
-  return { seq: n, orderNo: `${DEPTS[dept].short}-${n}/${ym.substring(5)}-${ym.substring(0, 4)}` };
+  return { seq: n, orderNo: `${DEPTS[dept].short}-${branchCode(branchId)}-${n}/${ym.substring(5)}-${ym.substring(0, 4)}` };
 }
 // Seq của dòng đơn nội bộ trong purchase_orders: tách dải riêng để không làm nhảy số đơn mua hàng thường
 const mirrorSeq = (dept, n) => 100000 + n * 2 + DEPTS[dept].idx;
