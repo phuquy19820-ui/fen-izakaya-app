@@ -8,9 +8,13 @@ const s = (v, max) => String(v == null ? '' : v).trim().substring(0, max);
 const round = (n) => Math.round(n * 10000) / 10000;
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 
+// Mã chi nhánh trong số đơn (NCC-HN-1/12-2026) để phân biệt đơn giữa các chi nhánh
+const BRANCH_CODE = { CN_HANOI: 'HN', '91PVC': 'PVC', '110TDX': 'TDX' };
+const branchCode = (id) => BRANCH_CODE[id] || String(id).replace(/[^A-Za-z0-9]/g, '').substring(0, 8).toUpperCase();
+
 async function init(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS supplier_orders (
-    id SERIAL PRIMARY KEY, branch_id VARCHAR(50) NOT NULL, order_no VARCHAR(20) NOT NULL, supplier_name VARCHAR(255) NOT NULL, order_date DATE NOT NULL,
+    id SERIAL PRIMARY KEY, branch_id VARCHAR(50) NOT NULL, order_no VARCHAR(30) NOT NULL, supplier_name VARCHAR(255) NOT NULL, order_date DATE NOT NULL,
     created_by VARCHAR(120), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`);
   await pool.query(`CREATE TABLE IF NOT EXISTS supplier_order_lines (
@@ -20,6 +24,7 @@ async function init(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS supplier_order_sources (
     order_id INT NOT NULL REFERENCES supplier_orders(id) ON DELETE CASCADE, dept_order_id INT NOT NULL, material_id VARCHAR(50) NOT NULL, qty NUMERIC(18,4) NOT NULL
   )`);
+  await pool.query('ALTER TABLE supplier_orders ALTER COLUMN order_no TYPE VARCHAR(30)');
   await pool.query('ALTER TABLE supplier_order_lines ADD COLUMN IF NOT EXISTS price NUMERIC(18,2)'); // đơn giá theo ĐVT đặt: giá mua gần nhất, thu mua sửa được
   await pool.query('CREATE INDEX IF NOT EXISTS idx_supplier_order_sources ON supplier_order_sources (dept_order_id, material_id)');
   await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_counter (
@@ -138,7 +143,7 @@ function register(app, pool) {
       for (const [supplier, list] of bySupplier) {
         const n = (await client.query(`INSERT INTO dept_order_counter (branch_id, dept, ym, last_no) VALUES ($1,'ncc',$2,1)
           ON CONFLICT (branch_id, dept, ym) DO UPDATE SET last_no = dept_order_counter.last_no + 1 RETURNING last_no`, [branchId, ym])).rows[0].last_no;
-        const orderNo = `NCC-${n}/${ym.substring(5)}-${ym.substring(0, 4)}`;
+        const orderNo = `NCC-${branchCode(branchId)}-${n}/${ym.substring(5)}-${ym.substring(0, 4)}`;
         const id = (await client.query('INSERT INTO supplier_orders (branch_id, order_no, supplier_name, order_date, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id', [branchId, orderNo, supplier, date, who])).rows[0].id;
         let i = 0;
         const prices = await latestPrices(client, branchId, supplier, list.map((x) => ({ code: x.materialId, unit: x.unit })));
