@@ -31,6 +31,7 @@ export default function MenuAnalysis({ branch, from, to }) {
   const [error, setError] = useState('');
   const [kind, setKind] = useState('Món ăn');
   const [view, setView] = useState('all');
+  const [by, setBy] = useState(''); // gom theo: 'new' = nhóm Menu mới, 'old' = nhóm đang có
   const [rule, setRule] = useState(DEFAULT_RULE);
   const chartReady = useChartJs();
   const load = useCallback(() => {
@@ -44,7 +45,10 @@ export default function MenuAnalysis({ branch, from, to }) {
   if (error) return <p className="bg-white border rounded p-4 text-red-600">❌ {error}</p>;
   if (!data) return <p className="p-4 text-gray-600">Đang tải…</p>;
   const months = Math.max(1, data.days) / 30.4;
-  const dishes = data.dishes.filter((d) => (kind === 'all' || d.kind === kind) && d.qty > 0 && d.group !== 'Không tính').map((d) => {
+  // chi nhánh có món khớp menu mới thì mặc định gom theo menu mới
+  const mode = by || (data.dishes.filter((d) => d.newGroup).length >= 20 ? 'new' : 'old');
+  const keyOf = (d) => (mode === 'new' ? d.newGroup || 'Chưa xếp (menu mới)' : d.group);
+  const dishes = data.dishes.filter((d) => (kind === 'all' || d.kind === kind) && d.qty > 0 && d.group !== 'Không tính' && d.newGroup !== 'Không tính').map((d) => {
     const qm = d.qty / months; const rm = d.revenue / months;
     const verdict = qm < rule.cutQty && rm < rule.cutRev * 1e6 ? 'cut' : qm < rule.warnQty && rm < rule.warnRev * 1e6 ? 'warn' : '';
     return { ...d, qm, rm, verdict };
@@ -53,19 +57,20 @@ export default function MenuAnalysis({ branch, from, to }) {
   const cut = dishes.filter((d) => d.verdict === 'cut').length;
   const warn = dishes.filter((d) => d.verdict === 'warn').length;
   const map = new Map();
-  dishes.forEach((d) => { const g = map.get(d.group) || { name: d.group, n: 0, qm: 0, rm: 0, cut: 0, warn: 0 }; g.n += 1; g.qm += d.qm; g.rm += d.rm; if (d.verdict === 'cut') g.cut += 1; if (d.verdict === 'warn') g.warn += 1; map.set(d.group, g); });
+  dishes.forEach((d) => { const k = keyOf(d); const g = map.get(k) || { name: k, n: 0, qm: 0, rm: 0, cut: 0, warn: 0 }; g.n += 1; g.qm += d.qm; g.rm += d.rm; if (d.verdict === 'cut') g.cut += 1; if (d.verdict === 'warn') g.warn += 1; map.set(k, g); });
   const groups = Array.from(map.values()).sort((a, b) => b.rm - a.rm);
   const byQty = [...groups].sort((a, b) => b.qm - a.qm);
   const color = (name) => COLORS[groups.findIndex((g) => g.name === name) % COLORS.length];
   const allGroups = Array.from(new Set(data.dishes.map((d) => d.group).concat('Không tính'))).sort((a, b) => a.localeCompare(b, 'vi'));
   const current = view === 'all' || view === 'cut' || map.has(view) ? view : 'all';
-  const list = current === 'all' ? [] : dishes.filter((d) => (current === 'cut' ? d.verdict : d.group === current)).sort((a, b) => (current === 'cut' ? (a.verdict === b.verdict ? a.rm - b.rm : a.verdict === 'cut' ? -1 : 1) : b.rm - a.rm));
-  const setGroup = async (d, group) => {
-    const j = await (await fetch(`/api/sales/menu-group/${branch}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: d.code, group }) })).json();
+  const list = current === 'all' ? [] : dishes.filter((d) => (current === 'cut' ? d.verdict : keyOf(d) === current)).sort((a, b) => (current === 'cut' ? (a.verdict === b.verdict ? a.rm - b.rm : a.verdict === 'cut' ? -1 : 1) : b.rm - a.rm));
+  const newNames = Array.from(new Set(data.newGroups.concat(data.dishes.map((d) => d.newGroup).filter(Boolean), 'Không tính')));
+  const setGroup = async (d, group, type) => {
+    const j = await (await fetch(`/api/sales/menu-group/${branch}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: d.code, group, type }) })).json();
     if (j.success) load(); else window.alert('❌ ' + j.message);
   };
-  const pickGroup = (d, v) => {
-    if (v === '__new') { const name = window.prompt(`Tên nhóm mới cho món "${d.name}":`); if (name && name.trim()) setGroup(d, name.trim()); } else setGroup(d, v);
+  const pickGroup = (d, v, type) => {
+    if (v === '__new') { const name = window.prompt(`Tên nhóm mới cho món "${d.name}":`); if (name && name.trim()) setGroup(d, name.trim(), type); } else setGroup(d, v, type);
   };
   const card = (label, value, cls) => <div className="bg-white border rounded-lg px-3 py-2"><p className="text-gray-500">{label}</p><p className={`text-2xl font-bold ${cls || ''}`}>{value}</p></div>;
   const pill = (key, label) => <button key={key} onClick={() => setView(key)} className={`px-3 py-1.5 rounded-full border font-bold ${current === key ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{label}</button>;
@@ -74,6 +79,7 @@ export default function MenuAnalysis({ branch, from, to }) {
     <div className="space-y-2">
       <div className="bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2">
         <select value={kind} onChange={(e) => { setKind(e.target.value); setView('all'); }} className="border rounded px-2 py-1 font-bold"><option value="Món ăn">Món ăn</option><option value="Đồ uống">Đồ uống</option><option value="all">Tất cả</option></select>
+        <select value={mode} onChange={(e) => { setBy(e.target.value); setView('all'); }} className="border rounded px-2 py-1 font-bold"><option value="new">Gom theo: Nhóm Menu mới</option><option value="old">Gom theo: Nhóm đang có</option></select>
         <span className="font-bold text-red-700">Nên CẮT khi bán dưới</span>
         <input type="number" min="0" value={rule.cutQty} onChange={(e) => changeRule('cutQty', e.target.value)} className="border rounded px-1 py-1 w-16 text-right" /> phần/tháng và dưới
         <input type="number" min="0" step="0.5" value={rule.cutRev} onChange={(e) => changeRule('cutRev', e.target.value)} className="border rounded px-1 py-1 w-16 text-right" /> tr/tháng
@@ -119,7 +125,7 @@ export default function MenuAnalysis({ branch, from, to }) {
       {current !== 'all' && (
         <div className="bg-white border rounded-lg overflow-auto">
           <table className="w-full border-collapse">
-            <thead className="bg-gray-100"><tr>{['Mã món', 'Tên món', 'SL/tháng', 'DT/tháng', 'Đánh giá', 'Nhóm menu (đổi được)'].map((h) => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>
+            <thead className="bg-gray-100"><tr>{['Mã món', 'Tên món', 'SL/tháng', 'DT/tháng', 'Đánh giá', 'Nhóm đang có', 'Nhóm Menu mới'].map((h) => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>
             <tbody>
               {list.map((d) => (
                 <tr key={d.code}>
@@ -127,15 +133,22 @@ export default function MenuAnalysis({ branch, from, to }) {
                   <td className="border px-2 py-1 text-right">{d.qm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</td><td className="border px-2 py-1 text-right">{tr(d.rm)}</td>
                   <td className="border px-2 py-1 font-bold">{d.verdict === 'cut' ? <span className="text-red-600">✂ Nên cắt</span> : d.verdict === 'warn' ? <span className="text-orange-600">⚠ Cân nhắc</span> : <span className="text-green-700">✔ Giữ</span>}</td>
                   <td className="border px-2 py-1">
-                    <select value={d.group} onChange={(e) => pickGroup(d, e.target.value)} className={`border rounded px-1 py-0.5 ${d.custom ? 'bg-yellow-50' : ''}`}>
+                    <select value={d.group} onChange={(e) => pickGroup(d, e.target.value, 'old')} className={`border rounded px-1 py-0.5 ${d.custom ? 'bg-yellow-50' : ''}`}>
                       {d.custom && <option value="">↺ Về nhóm tự động</option>}
                       {allGroups.map((g) => <option key={g} value={g}>{g}</option>)}
                       <option value="__new">+ Nhóm mới…</option>
                     </select>
                   </td>
+                  <td className="border px-2 py-1">
+                    <select value={d.newGroup} onChange={(e) => pickGroup(d, e.target.value, 'new')} className={`border rounded px-1 py-0.5 ${d.newCustom ? 'bg-yellow-50' : ''}`}>
+                      {d.newCustom ? <option value="">↺ Về nhóm tự động</option> : !d.newGroup && <option value="">— chưa xếp —</option>}
+                      {newNames.map((g) => <option key={g} value={g}>{g}</option>)}
+                      <option value="__new">+ Nhóm mới…</option>
+                    </select>
+                  </td>
                 </tr>
               ))}
-              {list.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-gray-500">Không có món nào.</td></tr>}
+              {list.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-gray-500">Không có món nào.</td></tr>}
             </tbody>
           </table>
         </div>

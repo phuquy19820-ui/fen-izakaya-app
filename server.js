@@ -60,6 +60,7 @@ deptOrders.register(app, pool);
 require('./services/catalogSummary').register(app, pool);
 require('./services/supplierOrders').register(app, pool);
 require('./services/menuAnalysis').register(app, pool);
+const { newGroupOf } = require('./services/newMenu');
 const priceAlerts = require('./services/priceAlerts');
 priceAlerts.register(app, pool);
 
@@ -1076,6 +1077,8 @@ app.get('/api/sales/report/:branchId', async (req, res) => {
       WHERE s.branch_id = $1 AND s.sale_date BETWEEN $2 AND $3
       GROUP BY s.sale_date ORDER BY s.sale_date
     `, [branchId, from, to]);
+    const fresh = new Map((await pool.query('SELECT dish_code, group_name FROM dish_new_group WHERE branch_id = $1', [branchId]).catch(() => ({ rows: [] }))).rows.map((r) => [r.dish_code, r.group_name]));
+    byDish.rows.forEach((r) => { r.new_group = fresh.get(r.code) || newGroupOf(r.name); });
     return res.json({ success: true, data: { range: range.rows[0], byDish: byDish.rows, byDay: byDay.rows } });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });

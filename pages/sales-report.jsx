@@ -61,6 +61,7 @@ export default function SalesReport() {
     { key: 'code', label: 'Mã món', width: 112, type: 'text', render: (r) => <span className="font-mono text-blue-700">{r.code}</span> },
     { key: 'name', label: 'Tên món', type: 'text', render: (r) => <span className="font-medium">{r.name}</span> },
     { key: 'kind', label: 'Loại', width: 120, type: 'select' },
+    { key: 'new_group', label: 'Nhóm Menu mới', width: 150, type: 'select', get: (r) => r.new_group || '—' },
     { key: 'qty', label: 'Số lượng', width: 92, type: 'number', align: 'right', render: (r) => <b>{num(r.qty)}</b> },
     { key: 'price', label: 'Đơn giá bán (TB)', width: 112, type: 'number', align: 'right', get: (r) => (Number(r.qty) ? Number(r.revenue) / Number(r.qty) : 0), render: (r) => (Number(r.qty) && Number(r.revenue) ? money(Number(r.revenue) / Number(r.qty)) : <span className="text-gray-300">—</span>) },
     { key: 'revenue', label: 'Doanh thu', width: 118, type: 'number', align: 'right', render: (r) => money(r.revenue) },
@@ -95,8 +96,8 @@ export default function SalesReport() {
   );
 
   const exportCsv = () => {
-    const header = ['Mã món', 'Tên món', 'Loại', 'Số lượng', 'Doanh thu'];
-    const lines = dishVisible.map((r) => [r.code, r.name, r.kind, r.qty, Math.round(r.revenue)].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
+    const header = ['Mã món', 'Tên món', 'Loại', 'Nhóm Menu mới', 'Số lượng', 'Doanh thu'];
+    const lines = dishVisible.map((r) => [r.code, r.name, r.kind, r.new_group || '', r.qty, Math.round(r.revenue)].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
     const blob = new Blob(['﻿' + [header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -162,7 +163,7 @@ export default function SalesReport() {
               onSortChange={setDishSort}
               maxHeight="calc(100vh - 330px)"
               footer={[
-                <td key="l" colSpan={4} className="px-2 py-1 text-right">Tổng cộng:</td>,
+                <td key="l" colSpan={5} className="px-2 py-1 text-right">Tổng cộng:</td>,
                 <td key="q" className="px-2 py-1 text-right">{num(totals.qty)}</td>,
                 <td key="p"></td>,
                 <td key="r" className="px-2 py-1 text-right">{money(totals.revenue)}</td>,
