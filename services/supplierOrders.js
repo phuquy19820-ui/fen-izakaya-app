@@ -1,6 +1,7 @@
 // Thu mua gom hàng các bộ phận đặt (phiếu Bếp / Vận hành) thành đơn đặt hàng theo nhà cung cấp.
 // Mỗi đơn NCC ghi lại đã lấy bao nhiêu từ từng phiếu (supplier_order_sources) nên không đặt trùng; xóa đơn NCC thì số lượng được trả về "cần đặt".
 const { cycleResolver } = require('./deptOrders');
+const { isSuspect } = require('./priceAlerts');
 
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const s = (v, max) => String(v == null ? '' : v).trim().substring(0, max);
@@ -19,6 +20,7 @@ async function init(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS supplier_order_sources (
     order_id INT NOT NULL REFERENCES supplier_orders(id) ON DELETE CASCADE, dept_order_id INT NOT NULL, material_id VARCHAR(50) NOT NULL, qty NUMERIC(18,4) NOT NULL
   )`);
+  await pool.query('ALTER TABLE supplier_order_lines ADD COLUMN IF NOT EXISTS price NUMERIC(18,2)'); // đơn giá theo ĐVT đặt: giá mua gần nhất, thu mua sửa được
   await pool.query('CREATE INDEX IF NOT EXISTS idx_supplier_order_sources ON supplier_order_sources (dept_order_id, material_id)');
   await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_counter (
     branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, ym VARCHAR(7) NOT NULL, last_no INT NOT NULL, PRIMARY KEY (branch_id, dept, ym)
@@ -83,6 +85,24 @@ async function pendingItems(db, branchId, from, to) {
   }).sort((a, b) => a.group.localeCompare(b.group, 'vi') || a.name.localeCompare(b.name, 'vi'));
 }
 
+// Giá mua gần nhất theo đơn vị đặt: ưu tiên đúng nhà cung cấp, bỏ qua giá nghi nhập sai
+async function latestPrices(db, branchId, supplier, lines) {
+  const rows = (await db.query(`SELECT p.item_code, p.supplier_name, p.unit_name, p.unit_price, to_char(p.purchase_date, 'DD/MM/YYYY') AS d, COALESCE(NULLIF(c.ratio, 0), 1) AS ratio, c.large_unit
+    FROM supplier_purchases p LEFT JOIN unit_conversions c ON c.branch_id = p.branch_id AND c.item_code = p.item_code
+    WHERE p.branch_id = $1 AND p.item_code = ANY($2::text[]) AND p.unit_price > 0 ORDER BY p.purchase_date DESC`, [branchId, lines.map((l) => l.code)])).rows;
+  return lines.map((l) => {
+    const hist = rows.filter((r) => r.item_code === l.code);
+    if (!hist.length) return null;
+    const large = hist.map((r) => Number(r.unit_price) * Number(r.ratio)).sort((a, b) => a - b);
+    const median = large[Math.floor(large.length / 2)];
+    const good = hist.filter((r) => !isSuspect(Number(r.unit_price) * Number(r.ratio), median, hist.length));
+    const r = good.find((x) => x.supplier_name === supplier) || good[0] || hist[0];
+    const unit = String(l.unit || '').toLowerCase();
+    const perSmall = unit && unit === String(r.unit_name || '').toLowerCase() && unit !== String(r.large_unit || '').toLowerCase();
+    return { price: Math.round(Number(r.unit_price) * (perSmall ? 1 : Number(r.ratio))), from: `${r.d} · ${r.supplier_name}` };
+  });
+}
+
 function register(app, pool) {
   init(pool).catch((e) => console.error('Supplier orders init error:', e.message));
   const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { console.error('Supplier orders error:', e); res.status(500).json({ success: false, message: e.message }); } };
@@ -121,10 +141,11 @@ function register(app, pool) {
         const orderNo = `NCC-${n}/${ym.substring(5)}-${ym.substring(0, 4)}`;
         const id = (await client.query('INSERT INTO supplier_orders (branch_id, order_no, supplier_name, order_date, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id', [branchId, orderNo, supplier, date, who])).rows[0].id;
         let i = 0;
+        const prices = await latestPrices(client, branchId, supplier, list.map((x) => ({ code: x.materialId, unit: x.unit })));
         for (const x of list) {
           i += 1;
-          await client.query('INSERT INTO supplier_order_lines (order_id, line_no, item_code, name, unit, qty, note, from_orders) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-            [id, i, x.materialId, x.name, x.unit, x.pending, s(x.notes.join('; '), 600), s(Array.from(new Set(x.sources.map((y) => y.orderNo))).join(', '), 600)]);
+          await client.query('INSERT INTO supplier_order_lines (order_id, line_no, item_code, name, unit, qty, note, from_orders, price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+            [id, i, x.materialId, x.name, x.unit, x.pending, s(x.notes.join('; '), 600), s(Array.from(new Set(x.sources.map((y) => y.orderNo))).join(', '), 600), prices[i - 1] ? prices[i - 1].price : null]);
           for (const src of x.sources) await client.query('INSERT INTO supplier_order_sources (order_id, dept_order_id, material_id, qty) VALUES ($1,$2,$3,$4)', [id, src.oid, src.materialId, src.qty]);
         }
         made.push({ id, orderNo, supplier, lines: list.length });
@@ -139,16 +160,32 @@ function register(app, pool) {
     const from = isDate(req.query.from) ? req.query.from : '1970-01-01';
     const to = isDate(req.query.to) ? req.query.to : '2999-12-31';
     const rows = (await pool.query(`SELECT o.id, o.order_no, o.supplier_name, to_char(o.order_date, 'YYYY-MM-DD') AS d, o.created_by,
-      (SELECT COUNT(*) FROM supplier_order_lines l WHERE l.order_id = o.id) AS lines FROM supplier_orders o
+      (SELECT COUNT(*) FROM supplier_order_lines l WHERE l.order_id = o.id) AS lines,
+      (SELECT COALESCE(SUM(l.qty * l.price), 0) FROM supplier_order_lines l WHERE l.order_id = o.id) AS total FROM supplier_orders o
       WHERE o.branch_id = $1 AND o.order_date BETWEEN $2 AND $3 ORDER BY o.id DESC LIMIT 500`, [req.params.branchId, from, to])).rows;
-    res.json({ success: true, data: rows.map((r) => ({ id: r.id, orderNo: r.order_no, supplier: r.supplier_name, date: r.d, by: r.created_by || '', lines: Number(r.lines) })) });
+    res.json({ success: true, data: rows.map((r) => ({ id: r.id, orderNo: r.order_no, supplier: r.supplier_name, date: r.d, by: r.created_by || '', lines: Number(r.lines), total: Number(r.total) })) });
   }));
 
   app.get('/api/supplier-orders/:branchId/:id', wrap(async (req, res) => {
     const o = (await pool.query(`SELECT id, order_no, supplier_name, to_char(order_date, 'YYYY-MM-DD') AS d, created_by FROM supplier_orders WHERE id = $1 AND branch_id = $2`, [Number(req.params.id) || 0, req.params.branchId])).rows[0];
     if (!o) return res.status(404).json({ success: false, message: 'Không tìm thấy đơn' });
-    const lines = (await pool.query('SELECT item_code, name, unit, qty, note, from_orders FROM supplier_order_lines WHERE order_id = $1 ORDER BY line_no', [o.id])).rows;
-    res.json({ success: true, data: { id: o.id, orderNo: o.order_no, supplier: o.supplier_name, date: o.d, by: o.created_by || '', lines: lines.map((l) => ({ code: String(l.item_code || '').replace(/^CK:/, ''), name: l.name, unit: l.unit || '', qty: Number(l.qty), note: l.note || '', from: l.from_orders || '' })) } });
+    const lines = (await pool.query('SELECT line_no, item_code, name, unit, qty, note, from_orders, price FROM supplier_order_lines WHERE order_id = $1 ORDER BY line_no', [o.id])).rows;
+    // đơn chưa có giá (hoặc mặt hàng chưa từng mua) thì gợi ý theo lần mua gần nhất
+    const hint = await latestPrices(pool, req.params.branchId, o.supplier_name, lines.map((l) => ({ code: l.item_code, unit: l.unit })));
+    res.json({ success: true, data: { id: o.id, orderNo: o.order_no, supplier: o.supplier_name, date: o.d, by: o.created_by || '', lines: lines.map((l, i) => ({ line: l.line_no, price: l.price !== null ? Number(l.price) : hint[i] ? hint[i].price : '', priceFrom: hint[i] ? hint[i].from : '', code: String(l.item_code || '').replace(/^CK:/, ''), name: l.name, unit: l.unit || '', qty: Number(l.qty), note: l.note || '', from: l.from_orders || '' })) } });
+  }));
+
+  // Thu mua sửa đơn giá trên đơn (không đổi số liệu mua hàng thực tế)
+  app.put('/api/supplier-orders/:branchId/:id/prices', wrap(async (req, res) => {
+    const o = (await pool.query('SELECT id FROM supplier_orders WHERE id = $1 AND branch_id = $2', [Number(req.params.id) || 0, req.params.branchId])).rows[0];
+    if (!o) return res.status(404).json({ success: false, message: 'Không tìm thấy đơn' });
+    const list = (Array.isArray(req.body.prices) ? req.body.prices : []).slice(0, 3000);
+    for (const x of list) {
+      const price = x.price === '' || x.price === null ? null : Number(x.price);
+      if (price !== null && !(price >= 0 && price < 1e12)) return res.status(400).json({ success: false, message: 'Đơn giá không hợp lệ' });
+      await pool.query('UPDATE supplier_order_lines SET price = $3 WHERE order_id = $1 AND line_no = $2', [o.id, Number(x.line) || 0, price]);
+    }
+    res.json({ success: true, message: 'Đã lưu đơn giá' });
   }));
 
   app.delete('/api/supplier-orders/:branchId/:id', wrap(async (req, res) => {
