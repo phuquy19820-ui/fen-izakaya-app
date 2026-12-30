@@ -21,7 +21,8 @@ export const NAV_ITEMS = [
   ] },
   { key: 'sales', href: '/sales-report', label: '💰 Doanh thu theo món', children: [
     { label: 'Theo món', href: '/sales-report', tab: 'dish' },
-    { label: 'Theo ngày', href: '/sales-report', tab: 'day' }
+    { label: 'Theo ngày', href: '/sales-report', tab: 'day' },
+    { label: 'Phân tích menu (cắt món)', href: '/sales-report', tab: 'menu' }
   ] },
   { key: 'revenue', href: '/revenue-report', label: '📈 Báo cáo doanh thu', children: [
     { label: 'Dashboard', href: '/revenue-report', tab: 'dash' },

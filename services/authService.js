@@ -37,7 +37,7 @@ const RULES = [
   [/^\/api\/units/, ['books']],
   [/^\/api\/kitchen-orders/, ['kitchen']],
   [/^\/api\/dept-orders/, ['kitchen']],
-  [/^\/api\/sales\/report/, ['sales']],
+  [/^\/api\/sales\/(report|menu-analysis|menu-group)/, ['sales']],
   [/^\/api\/sales\//, ['sync']],
   [/^\/api\/menu\/add-missing/, ['revenue']],
   [/^\/api\/menu\//, ['sync']],

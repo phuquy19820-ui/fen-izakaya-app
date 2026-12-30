@@ -59,6 +59,7 @@ kitchenOrders.register(app, pool);
 deptOrders.register(app, pool);
 require('./services/catalogSummary').register(app, pool);
 require('./services/supplierOrders').register(app, pool);
+require('./services/menuAnalysis').register(app, pool);
 const priceAlerts = require('./services/priceAlerts');
 priceAlerts.register(app, pool);
 

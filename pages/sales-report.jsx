@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 import BranchNav from '../components/BranchNav';
 import DataTable, { filterRows, sortRows } from '../components/DataTable';
 import DateRangeBar, { presetRange } from '../components/DateRangeBar';
+import MenuAnalysis from '../components/MenuAnalysis';
 
 const money = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN');
 const num = (n) => (Number(n) || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
@@ -17,7 +18,7 @@ export default function SalesReport() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('dish');
-  useEffect(() => { const t = router.query.tab; if (t && ['dish','day'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
+  useEffect(() => { const t = router.query.tab; if (t && ['dish','day','menu'].includes(String(t))) setTab(String(t)); }, [router.query.tab]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [dishFilters, setDishFilters] = useState({});
@@ -124,8 +125,9 @@ export default function SalesReport() {
             <span className="text-gray-600">Doanh thu = tiền hàng của các món (chưa gồm thuế GTGT và phí dịch vụ)</span>
           </DateRangeBar>
           <div className="bg-white rounded border px-3 py-2 flex flex-wrap items-end gap-3">
-            <h2 className="font-bold text-base text-gray-800">{tab === 'day' ? '📅 Doanh thu theo ngày' : '🍽️ Doanh thu theo món'}</h2>
+            <h2 className="font-bold text-base text-gray-800">{tab === 'day' ? '📅 Doanh thu theo ngày' : tab === 'menu' ? '📊 Phân tích menu' : '🍽️ Doanh thu theo món'}</h2>
             {hasDishFilter && tab === 'dish' && <button onClick={() => setDishFilters({})} className="px-2 py-1 rounded border bg-white text-red-600 font-bold">✕ Xóa bộ lọc</button>}
+            {tab !== 'menu' && <button onClick={() => { setTab('menu'); router.replace({ query: { branch, tab: 'menu' } }, undefined, { shallow: true }); }} className="px-3 py-1.5 rounded font-bold bg-red-600 text-white">📊 Phân tích menu</button>}
             <button onClick={exportCsv} className="ml-auto bg-gray-700 hover:bg-gray-800 text-white px-3 py-1.5 rounded font-bold">⬇ Xuất CSV</button>
           </div>
 
@@ -135,6 +137,7 @@ export default function SalesReport() {
             </div>
           )}
 
+          {tab === 'menu' ? <MenuAnalysis branch={branch} from={from} to={to} /> : (<>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             <div className="bg-white rounded border px-3 py-2"><p className="text-gray-500">Tổng doanh thu (đang lọc)</p><p className="text-lg font-bold text-blue-700">{money(totals.revenue)} ₫</p></div>
             <div className="bg-white rounded border px-3 py-2"><p className="text-gray-500">Tổng số lượng</p><p className="text-lg font-bold">{num(totals.qty)}</p></div>
@@ -179,6 +182,7 @@ export default function SalesReport() {
               maxHeight="calc(100vh - 330px)"
             />
           )}
+          </>)}
         </div>
       </div>
     </>
