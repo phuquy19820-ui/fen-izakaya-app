@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { api, setCrmBranch, setCrmMonth } from '../components/crm/ui';
 import { hasBranchModules } from '../components/permissions';
 import Credit from '../components/Credit';
+import BackButton from '../components/BackButton';
 import CrmDashboard from '../components/crm/CrmDashboard';
 import CrmCustomers from '../components/crm/CrmCustomers';
 import CrmCustomerDetail from '../components/crm/CrmCustomerDetail';
@@ -66,6 +67,7 @@ export default function Crm() {
           </div>
         </header>
         <nav className="bg-white border-b px-4 py-2 flex flex-wrap gap-1.5">
+          <BackButton />
           {NAV.map(([k, l]) => <button key={k} onClick={() => go(k)} className={`px-3.5 py-1.5 rounded-lg font-bold ${active === k ? 'bg-blue-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>{l}</button>)}
         </nav>
         {meta && !['settings', 'users'].includes(view) && (

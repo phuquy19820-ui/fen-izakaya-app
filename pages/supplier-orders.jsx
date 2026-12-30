@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import BranchNav from '../components/BranchNav';
+import { useBack } from '../components/BackButton';
 import { useAuth } from '../components/AuthContext';
 import { canDelete } from '../components/permissions';
 
@@ -40,6 +41,7 @@ export default function SupplierOrders() {
     const j = await (await fetch(`/api/supplier-orders/${branch}/${o.id}`, { method: 'DELETE' })).json();
     if (j.success) { setOrder(null); load(); } else if (j.code !== 'NO_DELETE') window.alert('❌ ' + j.message);
   };
+  useBack(!!order, () => setOrder(null));
   const branchName = branchInfo?.branch_name || branch;
   const needle = q.trim().toLowerCase();
   const rows = (list || []).filter((o) => !needle || `${o.orderNo} ${o.supplier}`.toLowerCase().includes(needle));

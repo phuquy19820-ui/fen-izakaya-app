@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { canUse } from './permissions';
 import PriceAlerts from './PriceAlerts';
+import BackButton from './BackButton';
 
 // Menu chính: mục có `children` là danh sách xổ xuống gom các tab báo cáo của mục đó.
 // Trang đích đọc tham số ?tab=... để mở đúng tab.
@@ -69,6 +70,7 @@ export default function BranchNav({ branch, active, branchName }) {
     .filter((it) => (it.children ? it.children.length > 0 : canUse(user, it.perm || it.key)));
   return (
     <nav ref={ref} className="bg-white border-b px-3 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-sm relative z-30">
+      <BackButton />
       <a href="/" className="text-gray-500 hover:text-blue-700 mr-2">← Chi nhánh{branchName ? `: ${branchName}` : ''}</a>
       {items.map((it) => {
         const on = (active === 'orders' ? 'plan' : active) === it.key; // các trang đặt hàng thuộc menu Kế hoạch mua

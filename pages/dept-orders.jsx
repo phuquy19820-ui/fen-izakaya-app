@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import BranchNav from '../components/BranchNav';
+import { useBack } from '../components/BackButton';
 import { useAuth } from '../components/AuthContext';
 import { canDelete, canUse } from '../components/permissions';
 import SupplierPlanner from '../components/SupplierPlanner';
@@ -435,7 +436,13 @@ export default function DeptOrders() {
   }, [branch, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const changeDate = (d) => { setDate(d); setOrderId(null); };
   const newOrder = () => { setOrderId(null); setMode('edit'); setFlash(''); window.scrollTo(0, 0); };
-  const openOrder = (dept, d, id) => { setDate(d); setOrderId(id); setTab(dept); setMode('view'); setFlash(''); if (typeof window !== 'undefined') window.history.replaceState(null, '', `?branch=${branch}&tab=${dept}`); };
+  const openOrder = (dept, d, id) => { fromSummary.current = true; setDate(d); setOrderId(id); setTab(dept); setMode('view'); setFlash(''); if (typeof window !== 'undefined') window.history.replaceState(null, '', `?branch=${branch}&tab=${dept}`); };
+  // Phiếu mở từ trang Tổng hợp thì Quay lại về Tổng hợp; phiếu vừa lưu / đang xem thì về phiếu nhập
+  const fromSummary = useRef(false);
+  useBack(mode === 'view' && tab !== 'summary', () => {
+    setMode('edit'); setOrderId(null); setFlash('');
+    if (fromSummary.current) { fromSummary.current = false; setTab('summary'); window.history.replaceState(null, '', `?branch=${branch}&tab=summary`); }
+  });
   const titles = { kitchen: '📝 Phiếu đặt hàng Bếp', ops: '📝 Phiếu đặt hàng Vận hành', summary: '📋 Tổng hợp đặt hàng theo ngày' };
   return (
     <>
