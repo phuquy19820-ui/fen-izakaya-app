@@ -43,6 +43,7 @@ export default function MenuAnalysis({ branch, to }) {
   const [error, setError] = useState('');
   const [kind, setKind] = useState('Món ăn');
   const [view, setView] = useState('all');
+  const [onlyMenu, setOnlyMenu] = useState(true); // chỉ tính món có trong menu mới (như báo cáo mẫu)
   const [by, setBy] = useState(''); // gom theo: 'new' = nhóm Menu mới, 'old' = nhóm đang có
   const [sort, setSort] = useState(['avg', -1]);
   const chartReady = useChartJs();
@@ -58,7 +59,20 @@ export default function MenuAnalysis({ branch, to }) {
   // chi nhánh có món khớp menu mới thì mặc định gom theo menu mới
   const mode = by || (data.dishes.filter((d) => d.newGroup).length >= 20 ? 'new' : 'old');
   const keyOf = (d) => (mode === 'new' ? d.newGroup || 'Chưa xếp (menu mới)' : d.group);
-  const dishes = data.dishes.filter((d) => (kind === 'all' || d.kind === kind) && d.group !== 'Không tính' && d.newGroup !== 'Không tính').map((d) => {
+  // Theo menu mới: các mã là biến thể của cùng một món (nửa / nguyên con, loại sốt…) được gộp thành một dòng
+  let source = data.dishes;
+  if (mode === 'new') {
+    const merged = new Map();
+    [...data.dishes].sort((a, b) => b.rq - a.rq).forEach((d) => {
+      const k = d.menuName ? `${d.menuName}|${d.newGroup}` : d.code;
+      const x = merged.get(k);
+      if (!x) { merged.set(k, { ...d, name: d.menuName || d.name, m: { ...d.m }, codes: [d.code], names: [d.name] }); return; }
+      Object.entries(d.m).forEach(([ym, v]) => { x.m[ym] = (x.m[ym] || 0) + v; });
+      x.total += d.total; x.rq += d.rq; x.rr += d.rr; x.price = x.rr / x.rq; x.codes.push(d.code); x.names.push(d.name);
+    });
+    source = Array.from(merged.values());
+  }
+  const dishes = source.filter((d) => (kind === 'all' || d.kind === kind) && d.group !== 'Không tính' && d.newGroup !== 'Không tính' && (mode !== 'new' || !onlyMenu || d.newGroup)).map((d) => {
     const q = recent.map((m) => d.m[m] || 0);
     const qm = q.reduce((x, y) => x + y, 0) / (q.length || 1);
     return { ...d, q, qm, avg: qm, rm: qm * d.price, tier: tierOf(qm), verdict: statusOf(q, qm) };
@@ -85,8 +99,11 @@ export default function MenuAnalysis({ branch, to }) {
   const columns = [['name', 'Món'], ['price', 'Giá (K)'], ...recent.map((m, i) => [`q${i}`, label(m)]), ['qm', 'TB/tháng'], ['tier', 'Mức'], ['rm', 'DT ước tính/tháng'], ['total', `Tổng SL ${data.months.length}T`], ['verdict', 'Trạng thái']];
   const newNames = Array.from(new Set(data.newGroups.concat(data.dishes.map((d) => d.newGroup).filter(Boolean), 'Không tính')));
   const setGroup = async (d, group, type) => {
-    const j = await (await fetch(`/api/sales/menu-group/${branch}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: d.code, group, type }) })).json();
-    if (j.success) load(); else window.alert('❌ ' + j.message);
+    for (const code of d.codes || [d.code]) { // dòng gộp: đổi nhóm cho tất cả các mã
+      const j = await (await fetch(`/api/sales/menu-group/${branch}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, group, type }) })).json();
+      if (!j.success) { window.alert('❌ ' + j.message); break; }
+    }
+    load();
   };
   const pickGroup = (d, v, type) => {
     if (v === '__new') { const name = window.prompt(`Tên nhóm mới cho món "${d.name}":`); if (name && name.trim()) setGroup(d, name.trim(), type); } else setGroup(d, v, type);
@@ -99,6 +116,7 @@ export default function MenuAnalysis({ branch, to }) {
       <div className="bg-white border rounded px-3 py-2 flex flex-wrap items-center gap-2">
         <select value={kind} onChange={(e) => { setKind(e.target.value); setView('all'); }} className="border rounded px-2 py-1 font-bold"><option value="Món ăn">Món ăn</option><option value="Đồ uống">Đồ uống</option><option value="all">Tất cả</option></select>
         <select value={mode} onChange={(e) => { setBy(e.target.value); setView('all'); }} className="border rounded px-2 py-1 font-bold"><option value="new">Gom theo: Nhóm Menu mới</option><option value="old">Gom theo: Nhóm đang có</option></select>
+        {mode === 'new' && <label className="flex items-center gap-1 font-bold"><input type="checkbox" checked={onlyMenu} onChange={(e) => { setOnlyMenu(e.target.checked); setView('all'); }} /> Chỉ món trong menu mới</label>}
         <span className="text-gray-600"><b className="text-red-700">Cắt:</b> TB dưới 8 phần/tháng · <b className="text-orange-600">Cân nhắc:</b> 8–15 phần, tháng cuối không bán, hoặc dưới 30 phần và giảm quá nửa · <b className="text-blue-700">Theo dõi:</b> 8–15 phần nhưng đang tăng mạnh · <b>Mới:</b> chỉ bán ở tháng cuối</span>
       </div>
       <p className="text-gray-500">Tốc độ bán = trung bình {recent.map(label).join(', ') || '—'}. Tổng SL tính {data.months.length} tháng có dữ liệu. Chỉ gồm món còn bán trong kỳ này; “Đến ngày” ở trên quyết định tháng cuối.</p>
@@ -159,7 +177,7 @@ export default function MenuAnalysis({ branch, to }) {
             <tbody>
               {list.map((d) => (
                 <tr key={d.code}>
-                  <td className="border px-2 py-1 font-medium" title={d.code}>{d.name}</td>
+                  <td className="border px-2 py-1 font-medium" title={d.names ? d.names.join(' + ') : d.code}>{d.name}{d.codes && d.codes.length > 1 && <span className="ml-1 text-xs text-blue-700">(gộp {d.codes.length} mã)</span>}</td>
                   <td className="border px-2 py-1 text-right">{num(d.price / 1000)}</td>
                   {d.q.map((v, i) => <td key={recent[i]} className="border px-2 py-1 text-right">{num(v)}</td>)}
                   <td className="border px-2 py-1 text-right font-bold">{d.qm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</td>

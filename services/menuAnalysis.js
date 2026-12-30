@@ -1,6 +1,6 @@
 // Phân tích menu: doanh số từng món kèm "nhóm menu" (Yakitori, Lẩu, Sashimi…).
 // Nhóm lấy theo: người dùng tự xếp > nhóm thực đơn CUKCUK (nếu đủ chi tiết) > đoán theo tên món.
-const { newGroupOf, GROUP_NAMES } = require('./newMenu');
+const { newGroupOf, menuItemOf, GROUP_NAMES } = require('./newMenu');
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const nz = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().trim();
 const COARSE = /^(|nhom mon an|mon an|mon an choi|mon an chinh|nhom do uong|do uong|nhom khac|khac|nhom set|set 1)$/;
@@ -56,7 +56,7 @@ function register(app, pool) {
       // chỉ món còn bán trong 3 tháng gần nhất (coi là còn trên menu)
       res.json({ success: true, data: { newGroups: GROUP_NAMES, months, recent, dishes: rows.filter((r) => byDish.get(r.code).rq > 0).map((r) => {
         const c = cat.get(r.code) || ''; const d = byDish.get(r.code);
-        return { code: r.code, name: r.name, kind: r.kind || 'Khác', m: d.m, total: d.total, price: d.rr / d.rq,
+        return { code: r.code, name: r.name, kind: r.kind || 'Khác', m: d.m, total: d.total, price: d.rr / d.rq, rq: d.rq, rr: d.rr, menuName: (menuItemOf(r.name) || {}).name || '',
           group: custom.get(r.code) || (!COARSE.test(nz(c)) ? c : guess(r.name)), custom: custom.has(r.code), newGroup: fresh.get(r.code) || newGroupOf(r.name), newCustom: fresh.has(r.code) };
       }) } });
     } catch (e) { res.status(500).json({ success: false, message: e.message }); }
