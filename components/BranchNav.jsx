@@ -15,7 +15,8 @@ export const NAV_ITEMS = [
     { label: '📝 Phiếu đặt hàng Bếp', href: '/dept-orders', tab: 'kitchen', perm: 'kitchen' },
     { label: '📝 Phiếu đặt hàng Vận hành', href: '/dept-orders', tab: 'ops', perm: 'kitchen' },
     { label: 'Tổng hợp đặt hàng theo ngày', href: '/dept-orders', tab: 'summary', perm: 'kitchen' },
-    { label: 'Theo dõi giao hàng Bếp (so với đơn)', href: '/kitchen-orders', perm: 'kitchen' }
+    { label: 'Theo dõi giao hàng Bếp (so với đơn)', href: '/kitchen-orders', perm: 'kitchen' },
+    { label: '🚚 Đơn đặt hàng theo nhà cung cấp', href: '/supplier-orders' }
   ] },
   { key: 'sales', href: '/sales-report', label: '💰 Doanh thu theo món', children: [
     { label: 'Theo món', href: '/sales-report', tab: 'dish' },

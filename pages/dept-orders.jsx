@@ -3,7 +3,8 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import BranchNav from '../components/BranchNav';
 import { useAuth } from '../components/AuthContext';
-import { canDelete } from '../components/permissions';
+import { canDelete, canUse } from '../components/permissions';
+import SupplierPlanner from '../components/SupplierPlanner';
 
 const DEPT_TITLE = { kitchen: 'ĐƠN ĐẶT HÀNG BẾP', ops: 'ĐƠN ĐẶT HÀNG VẬN HÀNH' };
 const STATUS = { new: ['Phiếu mới', '#6b7280'], saved: ['Đã lưu', '#16a34a'] };
@@ -92,7 +93,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, orderId, onSaved, o
   const save = async () => {
     setBusy(true); setMsg('');
     let j;
-    const lines = order.groups.flatMap((g) => g.items.filter((it) => Number(it.orderQty) > 0).map((it) => ({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, group: g.name, stockQty: it.stockQty, orderQty: it.orderQty })));
+    const lines = order.groups.flatMap((g) => g.items.filter((it) => Number(it.orderQty) > 0).map((it) => ({ materialId: it.materialId, name: it.name, spec: it.spec, unit: it.unit, group: g.name, stockQty: it.stockQty, orderQty: it.orderQty, note: it.note })));
     const d = readDraft(draftKey) || {};
     const clientKey = d.key || newKey();
     writeDraft(draftKey, { ...d, key: clientKey });
@@ -166,6 +167,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, orderId, onSaved, o
                         <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option>
                       </select>
                     </div>
+                    <input value={it.note || ''} onChange={(e) => setVal(gi, ii, 'note', e.target.value)} placeholder="Ghi chú cho thu mua (nếu cần)" maxLength={300} className="w-full border rounded px-2 py-1 mt-1.5" style={{ fontSize: 16, order: 2 }} />
                     <div className="flex gap-3 mt-1.5">
                       <label className="flex-1 text-xs text-gray-600">Tồn
                         <input type="number" step="any" min="0" inputMode="decimal" value={it.stockQty} onChange={(e) => setVal(gi, ii, 'stockQty', e.target.value)} className="w-full border rounded px-2 text-right" style={{ fontSize: 18, height: 42 }} />
@@ -204,6 +206,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, orderId, onSaved, o
               <th className="border border-black px-1 py-0.5" style={{ width: 96 }}>CHU KỲ ĐẶT</th>
               <th className="border border-black px-1 py-0.5" style={{ width: 92 }}>Số lượng TỒN</th>
               <th className="border border-black px-1 py-0.5" style={{ width: 92 }}>Số lượng ĐẶT</th>
+              <th className="border border-black px-1 py-0.5" style={{ width: 170 }}>GHI CHÚ</th>
             </tr>
           </thead>
           <tbody>
@@ -213,7 +216,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, orderId, onSaved, o
               const gOrdered = g.items.some((it) => Number(it.orderQty) > 0);
               return (
                 <React.Fragment key={gi}>
-                  <tr className={gOrdered ? '' : 'print-hide'}><td colSpan={withSpec ? 8 : 7} className="border border-black text-center font-bold py-0.5 bg-gray-50">{g.name.toUpperCase()}
+                  <tr className={gOrdered ? '' : 'print-hide'}><td colSpan={withSpec ? 9 : 8} className="border border-black text-center font-bold py-0.5 bg-gray-50">{g.name.toUpperCase()}
                     <select value="" onChange={(e) => e.target.value && setCycle(gi, -1, e.target.value)} className="no-print ml-3 border rounded text-xs font-normal px-1" title="Đặt cùng một chu kỳ cho tất cả mã đang hiển thị trong nhóm">
                       <option value="">Đặt chu kỳ cả nhóm…</option><option value="day">Hàng ngày</option><option value="week">Hàng tuần</option><option value="month">Hàng tháng</option>
                     </select></td></tr>
@@ -235,6 +238,7 @@ function OrderForm({ branch, branchName, dept, goDate, date, orderId, onSaved, o
                             className={`w-full text-right px-1 py-0.5 bg-transparent outline-none ${k === 'orderQty' && Number(it[k]) > 0 ? 'font-bold bg-green-100' : ''}`} />
                         </td>
                       ))}
+                      <td className="border border-black p-0"><input value={it.note || ''} onChange={(e) => setVal(gi, ii, 'note', e.target.value)} maxLength={300} className="w-full px-1 py-1 text-xs outline-none bg-transparent" title={it.note || ''} /></td>
                     </tr>
                   ))}
                 </React.Fragment>
@@ -297,6 +301,7 @@ function OrderView({ branch, branchName, dept, date, orderId, flash, onEdit, onB
                       <div className="font-semibold" style={{ fontSize: 15, lineHeight: 1.25 }}>{it.name}</div>
                       <div className="text-xs text-gray-500 break-all">{it.code}</div>
                       <div className="text-xs text-gray-700">{withSpec && it.spec ? `${it.spec} · ` : ''}<span style={{ color: CYCLE_COLOR[it.cycle] }}>{CYCLE_LABEL[it.cycle]}</span>{it.stockQty === '' ? '' : ` · Tồn: ${num(it.stockQty)}`}</div>
+                      {it.note ? <div className="text-xs text-blue-800">📝 {it.note}</div> : null}
                     </div>
                     <div className="text-right whitespace-nowrap"><b className="text-green-700" style={{ fontSize: 18 }}>{num(it.orderQty)}</b> <span className="text-xs">{it.unit}</span></div>
                   </div>
@@ -310,12 +315,12 @@ function OrderView({ branch, branchName, dept, date, orderId, flash, onEdit, onB
                 <th className="border border-black px-1 py-0.5 w-10">STT</th><th className="border border-black px-1 py-0.5" style={{ width: 120 }}>MÃ HÀNG</th><th className="border border-black px-1 py-0.5">TÊN HÀNG</th>
                 {withSpec && <th className="border border-black px-1 py-0.5" style={{ width: 110 }}>QUY CÁCH</th>}
                 <th className="border border-black px-1 py-0.5" style={{ width: 60 }}>ĐVT</th><th className="border border-black px-1 py-0.5" style={{ width: 80 }}>CHU KỲ</th>
-                <th className="border border-black px-1 py-0.5" style={{ width: 70 }}>TỒN</th><th className="border border-black px-1 py-0.5" style={{ width: 80 }}>SỐ LƯỢNG ĐẶT</th>
+                <th className="border border-black px-1 py-0.5" style={{ width: 70 }}>TỒN</th><th className="border border-black px-1 py-0.5" style={{ width: 80 }}>SỐ LƯỢNG ĐẶT</th><th className="border border-black px-1 py-0.5" style={{ width: 150 }}>GHI CHÚ</th>
               </tr></thead>
               <tbody>
                 {o.groups.map((g, gi) => (
                   <React.Fragment key={gi}>
-                    <tr><td colSpan={withSpec ? 8 : 7} className="border border-black text-center font-bold py-0.5 bg-gray-50">{g.name.toUpperCase()}</td></tr>
+                    <tr><td colSpan={withSpec ? 9 : 8} className="border border-black text-center font-bold py-0.5 bg-gray-50">{g.name.toUpperCase()}</td></tr>
                     {g.items.map((it) => (
                       <tr key={it.materialId}>
                         <td className="border border-black text-center">{++stt}</td>
@@ -326,6 +331,7 @@ function OrderView({ branch, branchName, dept, date, orderId, flash, onEdit, onB
                         <td className="border border-black text-center text-xs font-bold" style={{ color: CYCLE_COLOR[it.cycle] }}>{CYCLE_LABEL[it.cycle]}</td>
                         <td className="border border-black text-right px-1">{it.stockQty === '' ? '' : num(it.stockQty)}</td>
                         <td className="border border-black text-right px-1 font-bold">{num(it.orderQty)}</td>
+                        <td className="border border-black px-1 text-xs">{it.note}</td>
                       </tr>
                     ))}
                   </React.Fragment>
@@ -356,6 +362,8 @@ const delOrder = async (branch, { id, orderNo, dept, date }) => {
 function Summary({ branch, open }) {
   const { user } = useAuth();
   const mayDelete = canDelete(user);
+  const isBuyer = canUse(user, 'plan') || canUse(user, 'books'); // thu mua: được chọn nhà cung cấp và tạo đơn
+  const [version, setVersion] = useState(0);
   const [from, setFrom] = useState(addDays(todayVn(), -6));
   const [to, setTo] = useState(todayVn());
   const [data, setData] = useState(null);
@@ -382,13 +390,14 @@ function Summary({ branch, open }) {
                 <td className="border px-2 py-1 font-bold whitespace-nowrap">{o.orderNo}</td><td className="border px-2 py-1">{vn(o.date)}</td><td className="border px-2 py-1">{DEPT_TITLE[o.dept]}</td>
                 <td className="border px-2 py-1"><b style={{ color: (STATUS[o.status] || STATUS.new)[1] }}>{(STATUS[o.status] || STATUS.new)[0]}</b></td>
                 <td className="border px-2 py-1">{o.staff}</td><td className="border px-2 py-1 font-bold" style={{ color: o.handled === 'all' ? '#16a34a' : o.handled === 'part' ? '#b45309' : '#6b7280' }}>{o.handled === 'all' ? '✔ Đã xử lý' : o.handled === 'part' ? 'Xử lý một phần' : 'Chờ xử lý'}</td><td className="border px-2 py-1 text-right">{o.items}</td>
-                {mayDelete && <td className="border px-2 py-1 text-center" onClick={(e) => e.stopPropagation()}><button onClick={async () => { if (await delOrder(branch, o)) load(); }} className="bg-red-600 hover:bg-red-700 text-white px-2 rounded font-bold" title="Xóa phiếu">🗑</button></td>}
+                {mayDelete && <td className="border px-2 py-1 text-center" onClick={(e) => e.stopPropagation()}><button onClick={async () => { if (await delOrder(branch, o)) { load(); setVersion((v) => v + 1); } }} className="bg-red-600 hover:bg-red-700 text-white px-2 rounded font-bold" title="Xóa phiếu">🗑</button></td>}
               </tr>
             ))}
             {data && data.orders.length === 0 && <tr><td colSpan={mayDelete ? 8 : 7} className="p-4 text-center text-gray-500">Chưa có phiếu nào trong khoảng ngày này.</td></tr>}
           </tbody>
         </table>
       </div>
+      {isBuyer ? <SupplierPlanner branch={branch} from={from} to={to} version={version} onCreated={load} /> : (
       <div className="bg-white border rounded overflow-auto">
         <div className="px-3 py-2 font-bold">Tổng số lượng đặt theo mặt hàng</div>
         <table className="w-full text-sm border-collapse">
@@ -402,6 +411,7 @@ function Summary({ branch, open }) {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
@@ -442,7 +452,7 @@ export default function DeptOrders() {
           <p className="text-xs opacity-80">Chi nhánh: {branchInfo?.branch_name || branch} · nhập tồn và số lượng đặt mỗi ngày</p>
         </header>
         <BranchNav branch={branch} active="orders" branchName={branchInfo?.branch_name} />
-        <div className="p-2 sm:p-4 space-y-2" style={{ maxWidth: 1200, margin: '0 auto', overflowX: 'hidden' }}>
+        <div className="p-2 sm:p-4 space-y-2" style={{ maxWidth: tab === 'summary' ? 1600 : 1200, margin: '0 auto', overflowX: 'hidden' }}>
           <h2 className="no-print font-bold text-base text-gray-800">{titles[tab]}</h2>
           {!branch ? <p>Chưa chọn chi nhánh.</p> : (tab === 'kitchen' || tab === 'ops') ? (mode === 'view' ? (
             <OrderView key={`${tab}-${orderId}`} branch={branch} branchName={branchInfo?.branch_name || branch} dept={tab} date={date} orderId={orderId} flash={flash} onNew={newOrder} onEdit={() => { setMode('edit'); setFlash(''); }} onBack={() => { setMode('edit'); setOrderId(null); setFlash(''); setTab('summary'); window.history.replaceState(null, '', `?branch=${branch}&tab=summary`); }} />

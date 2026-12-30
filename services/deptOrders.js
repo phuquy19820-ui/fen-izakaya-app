@@ -46,6 +46,7 @@ async function init(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS dept_order_counter (
     branch_id VARCHAR(50) NOT NULL, dept VARCHAR(20) NOT NULL, ym VARCHAR(7) NOT NULL, last_no INT NOT NULL, PRIMARY KEY (branch_id, dept, ym)
   )`);
+  await pool.query('ALTER TABLE dept_order_qty ADD COLUMN IF NOT EXISTS note VARCHAR(300)');
   await pool.query('ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS processed JSONB');
   await numberOldOrders(pool);
 }
@@ -145,7 +146,7 @@ function register(app, pool) {
     const push = (it, l) => {
       const g = it.group || NO_GROUP;
       if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push({ materialId: it.materialId, code: String(it.materialId).replace(/^CK:/, ''), cycle: cyc.get(it.materialId) || defaultCycle(g, it.name, dept), cycleSet: cyc.has(it.materialId), name: it.name, spec: it.spec, unit: it.unit, stockQty: l && l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: l && l.order_qty !== null ? Number(l.order_qty) : '' });
+      groups.get(g).push({ materialId: it.materialId, code: String(it.materialId).replace(/^CK:/, ''), cycle: cyc.get(it.materialId) || defaultCycle(g, it.name, dept), cycleSet: cyc.has(it.materialId), name: it.name, spec: it.spec, unit: it.unit, stockQty: l && l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: l && l.order_qty !== null ? Number(l.order_qty) : '', note: (l && l.note) || '' });
     };
     items.forEach((it) => { seen.add(it.materialId); push(it, byId.get(it.materialId)); });
     // mã đã đặt nhưng không còn trong danh mục thì vẫn giữ trên phiếu
@@ -165,7 +166,7 @@ function register(app, pool) {
       const g = l.group_name || NO_GROUP;
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push({ materialId: l.material_id, code: String(l.material_id).replace(/^CK:/, ''), name: l.name, spec: l.spec || '', unit: l.unit || '', cycle: cyc.get(l.material_id) || defaultCycle(g, l.name, dept),
-        stockQty: l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: Number(l.order_qty) });
+        stockQty: l.stock_qty !== null ? Number(l.stock_qty) : '', orderQty: Number(l.order_qty), note: l.note || '' });
     });
     const list = Array.from(groups.entries()).sort((a, b) => (a[0] === NO_GROUP) - (b[0] === NO_GROUP) || a[0].localeCompare(b[0], 'vi'))
       .map(([name, items]) => ({ name, items: items.sort((a, b) => a.name.localeCompare(b.name, 'vi')) }));
@@ -260,7 +261,7 @@ function register(app, pool) {
       if (!id || qty <= 0 || dup.has(id)) continue;
       dup.add(id);
       const m = cat.get(id) || { name: s(l.name, 255), unit: s(l.unit, 40), spec: s(l.spec, 160), group: s(l.group, 120) };
-      lines.push({ materialId: id, name: m.name, unit: m.unit, spec: m.spec || '', group: m.group || NO_GROUP, stockQty: l.stockQty === '' || l.stockQty == null ? null : n0(l.stockQty), orderQty: qty });
+      lines.push({ materialId: id, name: m.name, unit: m.unit, spec: m.spec || '', group: m.group || NO_GROUP, stockQty: l.stockQty === '' || l.stockQty == null ? null : n0(l.stockQty), orderQty: qty, note: s(l.note, 300) });
     }
     // Mỗi lần bấm Lưu trên phiếu mới = một đơn mới; chỉ khi mở "Sửa phiếu" (có id) mới ghi vào đơn cũ.
     // clientKey chống tạo trùng khi mạng lỗi và nhân viên bấm Lưu lại.
@@ -286,7 +287,7 @@ function register(app, pool) {
       if (req.body.note !== undefined) await client.query('UPDATE dept_orders SET note = $2 WHERE id = $1', [order.id, s(req.body.note, 500)]);
       await client.query('DELETE FROM dept_order_qty WHERE order_id = $1', [order.id]);
       for (const l of lines) {
-        await client.query('INSERT INTO dept_order_qty (order_id, material_id, group_name, name, spec, unit, stock_qty, order_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [order.id, l.materialId, l.group, l.name, l.spec, l.unit, l.stockQty, l.orderQty]);
+        await client.query('INSERT INTO dept_order_qty (order_id, material_id, group_name, name, spec, unit, stock_qty, order_qty, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [order.id, l.materialId, l.group, l.name, l.spec, l.unit, l.stockQty, l.orderQty, l.note]);
       }
       await mirror(client, branchId, order, lines, who);
       await client.query('COMMIT');
