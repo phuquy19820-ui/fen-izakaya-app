@@ -138,7 +138,7 @@ export default function SalesReport() {
             </div>
           )}
 
-          {tab === 'menu' ? <MenuAnalysis branch={branch} from={from} to={to} /> : (<>
+          {tab === 'menu' ? <MenuAnalysis branch={branch} to={to} /> : (<>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             <div className="bg-white rounded border px-3 py-2"><p className="text-gray-500">Tổng doanh thu (đang lọc)</p><p className="text-lg font-bold text-blue-700">{money(totals.revenue)} ₫</p></div>
             <div className="bg-white rounded border px-3 py-2"><p className="text-gray-500">Tổng số lượng</p><p className="text-lg font-bold">{num(totals.qty)}</p></div>
