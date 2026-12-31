@@ -6,6 +6,7 @@ import { api, setCrmBranch, setCrmMonth } from '../components/crm/ui';
 import { hasBranchModules } from '../components/permissions';
 import Credit from '../components/Credit';
 import BackButton from '../components/BackButton';
+import CrmClub240 from '../components/crm/CrmClub240';
 import CrmDashboard from '../components/crm/CrmDashboard';
 import CrmCustomers from '../components/crm/CrmCustomers';
 import CrmCustomerDetail from '../components/crm/CrmCustomerDetail';
@@ -43,7 +44,7 @@ export default function Crm() {
   const isAdmin = meta && meta.user.role === 'admin';
   const isManager = meta && (meta.user.role === 'admin' || meta.user.role === 'manager');
 
-  const NAV = [['dashboard', '📊 Tổng quan'], ['customers', '👥 Khách hàng'], ['tasks', '✅ Công việc'], ['deals', '🎉 Cơ hội / Tiệc'], ['growth', '📊 Tăng trưởng khách'], ['reports', '📈 Báo cáo']];
+  const NAV = [['dashboard', '📊 Tổng quan'], ['customers', '👥 Khách hàng'], ['club240', '💳 Thẻ 240 Club'], ['tasks', '✅ Công việc'], ['deals', '🎉 Cơ hội / Tiệc'], ['growth', '📊 Tăng trưởng khách'], ['reports', '📈 Báo cáo']];
   if (isAdmin) NAV.push(['settings', '💎 Hạng thẻ'], ['users', '🔐 Tài khoản']);
   const active = view === 'customer' ? 'customers' : view;
 
@@ -70,7 +71,7 @@ export default function Crm() {
           <BackButton />
           {NAV.map(([k, l]) => <button key={k} onClick={() => go(k)} className={`px-3.5 py-1.5 rounded-lg font-bold ${active === k ? 'bg-blue-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>{l}</button>)}
         </nav>
-        {meta && !['settings', 'users'].includes(view) && (
+        {meta && !['settings', 'users', 'club240'].includes(view) && (
           <div className="bg-white border-b px-4 py-2 flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-gray-500 uppercase">Lọc theo tháng:</span>
             <select value={month} onChange={(e) => goMonth(e.target.value)} className="border rounded-lg px-3 py-1.5 font-bold">
@@ -81,7 +82,7 @@ export default function Crm() {
             <span className="text-xs text-gray-500">{month ? `Đang xem số liệu của tháng ${month.slice(5)}/${month.slice(0, 4)}: khách có phát sinh trong tháng, chi tiêu & lượt ghé tính riêng tháng; công việc theo hạn trong tháng; cơ hội/tiệc theo ngày tổ chức trong tháng.` : 'Đang xem toàn bộ thời gian. Chọn một tháng để lọc tất cả các tab.'}</span>
           </div>
         )}
-        {meta && meta.branches.length > 1 && !['settings', 'users'].includes(view) && (
+        {meta && meta.branches.length > 1 && !['settings', 'users', 'club240'].includes(view) && (
           <div className="bg-white border-b px-4 py-2 flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-gray-500 uppercase">Chi nhánh:</span>
             <button onClick={() => goBranch('')} className={`px-4 py-1.5 rounded-full border font-bold ${!branch ? 'bg-indigo-700 text-white border-indigo-700' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>🏢 Tất cả chi nhánh</button>
@@ -96,6 +97,7 @@ export default function Crm() {
           {meta && view === 'dashboard' && <CrmDashboard key={branch + '|' + month} meta={meta} go={go} />}
           {meta && view === 'customers' && <CrmCustomers key={branch + '|' + month} meta={meta} go={go} isManager={isManager} branch={branch} />}
           {meta && view === 'customer' && id && <CrmCustomerDetail key={branch + '-' + id} id={id} meta={meta} go={go} isManager={isManager} />}
+          {meta && view === 'club240' && <CrmClub240 go={go} isManager={isManager} />}
           {meta && view === 'tasks' && <CrmTasks key={branch + '|' + month} meta={meta} go={go} isManager={isManager} />}
           {meta && view === 'deals' && <CrmDeals key={branch + '|' + month} meta={meta} go={go} isManager={isManager} branch={branch} />}
           {meta && view === 'growth' && <CrmGrowth key={branch + '|' + month} month={month} setMonth={goMonth} />}

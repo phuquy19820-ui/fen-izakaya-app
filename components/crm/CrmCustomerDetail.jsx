@@ -15,6 +15,8 @@ export default function CrmCustomerDetail({ id, meta, go, isManager }) {
     if (j.success) setD(j.data); else setErr(j.message);
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  const [club, setClub] = useState([]); // thẻ 240 Member Club của khách
+  useEffect(() => { api('GET', `/api/crm/club240/customer/${id}`).then((j) => setClub(j.success ? j.data : [])).catch(() => {}); }, [id]);
 
   if (err) return <div className="p-4"><p className="text-red-600">{err}</p><button onClick={() => go('customers')} className="text-blue-700 font-bold mt-2">← Về danh sách khách</button></div>;
   if (!d) return <p className="p-4 text-gray-500">Đang tải…</p>;
@@ -68,6 +70,11 @@ export default function CrmCustomerDetail({ id, meta, go, isManager }) {
               {c.tierOverride && <Badge color="#8b5cf6">Hạng chỉnh tay</Badge>}
             </div>
             <p className="text-sm text-gray-600 mt-1">{c.memberCode}{c.phone ? ' · 📞 ' + c.phone : ''}{c.email ? ' · ✉️ ' + c.email : ''}{c.birthday ? ' · 🎂 Sinh nhật: ' + fmtDate(c.birthday) : ''}{c.source ? ' · Nguồn: ' + c.source : ''}{c.refBy ? ' · Giới thiệu: ' + c.refBy : ''}</p>
+            {club.map((k) => (
+              <button key={k.id} onClick={() => go('club240')} className="mt-2 mr-2 px-3 py-1 rounded-lg border font-bold text-sm" style={{ background: '#fef3c7', borderColor: '#d97706' }}>
+                💳 240 Club {k.code} · hạn {fmtDate(k.expires)} · đã dùng {k.uses} lần{k.status !== 'active' ? ' · ' + (k.status === 'locked' ? 'đang khóa' : 'đã thu hồi') : k.expired ? ' · hết hạn' : ''}
+              </button>
+            ))}
             <ContactBar customer={c} settings={d.settings} onLogged={load} />
             <div className="flex flex-wrap gap-1 mt-1">{c.tags.map((t) => <Badge key={t} color="#0ea5e9">{t}</Badge>)}</div>
           </div>
